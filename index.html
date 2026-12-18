@@ -240,6 +240,7 @@ button.subj{box-shadow:0 2px 0 var(--line),inset 0 0 0 3px #bfe3ef}
 .glow{animation:glow 3s ease-in-out infinite}
 @keyframes glow{0%,100%{opacity:.55}50%{opacity:1}}
 .spin.fast{animation-duration:5s}
+.swimmer{cursor:pointer}#swimLayer.crab .swimmer{filter:drop-shadow(0 0 3px #ff5d5d)}
 </style>
 </head>
 <body>
@@ -313,8 +314,10 @@ async function cloudInit(){
   if(!FIREBASE_CONFIG)return false;
   if(typeof firebase==='undefined'){const b='https://www.gstatic.com/firebasejs/10.12.2/';
     await loadScript(b+'firebase-app-compat.js');await loadScript(b+'firebase-auth-compat.js');await loadScript(b+'firebase-firestore-compat.js')}
-  if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
-  Cloud.auth=firebase.auth();Cloud.db=firebase.firestore();Cloud.on=true;return true;
+  // Reef Wonder uses its own named Firebase app, so its saved login is kept apart from Island Wonder's
+  // (both sites are on the same github.io address and share one Firebase project).
+  let app;try{app=firebase.app('p5reef')}catch(e){app=firebase.initializeApp(FIREBASE_CONFIG,'p5reef')}
+  Cloud.auth=app.auth();Cloud.db=app.firestore();Cloud.on=true;return true;
 }
 function setStatus(s){Cloud.status=s;const e=document.getElementById('sync');if(e)e.textContent=statusText()}
 function statusText(){return !Cloud.user?'':Cloud.status==='saving'?'☁️ Saving…':Cloud.status==='offline'?'☁️ Offline – will retry':'☁️ Saved'}
@@ -325,11 +328,13 @@ async function cloudFlush(){clearTimeout(Cloud.timer);Cloud.timer=null;if(!Cloud
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&Cloud.timer)cloudFlush()});
 addEventListener('pagehide',()=>{if(Cloud.timer)cloudFlush()});
 async function openUser(u){
+  if(!String(u.email||'').endsWith('@'+EMAIL_DOMAIN)){ // an Island Wonder (or other) account: never open it here
+    try{await Cloud.auth.signOut()}catch(e){}Cloud.user=null;loginScreen('That is an Island Wonder account. Please make a Reef Wonder account with “Create account”.');return}
   if(Cloud.user&&Cloud.user.uid===u.uid&&S)return;
   Cloud.user=u;Cloud.name=(u.email||'').split('@')[0];
   mount(el('div',{class:'center'},el('div',{class:'big'},'⏳'),el('p',null,'Loading your progress…')));
-  const cached=readLocal(localKey());let remote=null,offline=false;
-  try{const d=await Cloud.db.collection('students').doc(u.uid).get();if(d.exists){remote=JSON.parse(d.data().state)}}catch(e){offline=true}
+  let cached=readLocal(localKey());if(cached&&cached.app!=='p5reef')cached=null;let remote=null,offline=false;
+  try{const d=await Cloud.db.collection('students').doc(u.uid).get();if(d.exists){remote=JSON.parse(d.data().state);if(remote&&remote.app!=='p5reef')remote=null}}catch(e){offline=true}
   let pick=remote;if(cached&&(!remote||(cached.t||0)>(remote.t||0)))pick=cached;
   S=migrate(pick);
   try{localStorage.setItem(localKey(),JSON.stringify(S))}catch(e){}
@@ -495,7 +500,7 @@ function home(){
   const built=S.city.it.filter(x=>x[0]!=='road').length;
   const tiles=open.map(k=>{const s=SEC[k];const ids=SEC_ITEMS[k];const m=mastered(ids);const pct=Math.round(100*m/ids.length);const done=todayDone(k);
     return el('button',{class:'tile'+(done?' fin':''),onclick:()=>openSection(k),'data-sec':k},el('div',{class:'ic'},done?'✅':s.icon),el('div',{class:'nm'},s.name),
-      el('div',{class:'sub today'},done?'All done for today! Tap to see your answers.':todayLabel(k)),el('div',{class:'sub'},`Overall: ${m}/${ids.length} correct`),
+      el('div',{class:'sub today'},done?'All done for today! Tap to see your answers.':todayLabel(k)),
       el('div',{class:'bar',title:pct+'%'},el('i',{style:`width:${pct}%`})))});
   const closed=secsOf(SUBJ).filter(s=>!open.includes(s.key)).map(s=>{const ds=[1,2,3,4,5,6,0].filter(d=>(S.set.sched[d]||[]).includes(s.key)).map(d=>DAYS[d]);return `${s.name} (${ds.length?ds.join(', '):'not scheduled'})`});
   const d=new Date();
@@ -1058,9 +1063,10 @@ const BLD=[
  ['clampalace','Giant clam palace','Landmarks',520,0,'XX',1,'land'],['castle','Coral castle','Landmarks',600,0,'XX/XX',1,'land'],['atlantis','Atlantis temple','Landmarks',800,0,'XXX',1,'land'],
  ['observatory','Deep-sea observatory','Landmarks',1200,0,'XX/XX',1,'land'],
  ['fish','Fish school','Sea life',10,2,'X',10,'land'],['seahorse','Seahorse','Sea life',15,3,'X',8,'land'],['turtle','Sea turtle','Sea life',40,10,'X',4,'land'],
- ['octopus','Octopus','Sea life',60,15,'X',3,'land'],['ray','Manta ray','Sea life',120,30,'X',2,'water'],['whale','Whale','Sea life',500,0,'XX',1,'water']
+ ['octopus','Octopus','Sea life',60,15,'X',3,'land'],['ray','Manta ray','Sea life',120,30,'X',2,'water'],['shark','Shark','Sea life',650,0,'X',2,'water'],['whale','Whale','Sea life',500,0,'XX',1,'water']
 ].map(a=>{const rows=a[5].split('/');const cells=[];rows.forEach((r,y)=>[...r].forEach((ch,x)=>{if(ch==='X')cells.push([x,y])}));
   return {k:a[0],n:a[1],cat:a[2],p:a[3],step:a[4],rows,cells,w:Math.max(...rows.map(r=>r.length)),h:rows.length,max:a[6],on:a[7]}});
+BLD.forEach(b=>{if(b.cat==='Sea life')b.swim=true}); // sea life is not built on a square: it swims around the whole reef
 const BK=Object.fromEntries(BLD.map(b=>[b.k,b]));
 const CATS=['Basics','Homes','Town','Transport','Fun','Landmarks','Sea life'];
 let SANDBOX=null; // parents' free test reef (not saved, does not touch the child's reef or EXP)
@@ -1071,7 +1077,7 @@ const bmax=b=>SANDBOX?99:b.max;
 const affordable=pr=>!!SANDBOX||bal()>=pr;
 function isLand(c,r,lv=CITY().lv){if(c<0||r<0||c>=COLS||r>=ROWS)return false;const L=LV[lv];const dx=(c+0.5-COLS/2)/L.rx,dy=(r+0.5-ROWS/2)/L.ry;return dx*dx+dy*dy<=1}
 function isCoast(c,r){return isLand(c,r)&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>!isLand(c+a,r+b))}
-function occGrid(){const g={};CITY().it.forEach((x,i)=>{const b=BK[x[0]];if(!b)return;b.cells.forEach(([a,d])=>g[(x[1]+a)+','+(x[2]+d)]=i)});return g}
+function occGrid(){const g={};CITY().it.forEach((x,i)=>{const b=BK[x[0]];if(!b||b.swim)return;b.cells.forEach(([a,d])=>g[(x[1]+a)+','+(x[2]+d)]=i)});return g}
 function canPlace(b,c,r,g){if(c<0||r<0||c+b.w>COLS||r+b.h>ROWS)return false;let coast=false;
   for(const [a,d] of b.cells){const x=c+a,y=r+d;if(g[x+','+y]!=null)return false;const land=isLand(x,y);
     if(b.on==='water'){if(land)return false}else{if(!land)return false;if(isCoast(x,y))coast=true}}
@@ -1260,34 +1266,34 @@ function citySvg(){
     if(coast&&(c+r)%3===0)land+=at(c+.3,r+.3,0,'<path d="M0 0 q-2 -6 2 -9 M0 0 q3 -5 6 -6" stroke="#ff7aa8" stroke-width="2" fill="none" stroke-linecap="round"/>');
     else if(!coast&&(c*5+r*11)%13===0)land+=at(c+.7,r+.4,0,'<ellipse rx="3" ry="1.6" fill="#c9b07c"/><ellipse cx="6" cy="2" rx="2" ry="1.1" fill="#d8c08c"/>')}
   roads.forEach(k=>{const [c,r]=k.split(',').map(Number);ground+=roadIso(c,r,roads)});
-  const objs=C.it.map((x,i)=>({x,i,b:BK[x[0]]})).filter(o=>o.b&&o.b.k!=='road');
+  const objs=C.it.map((x,i)=>({x,i,b:BK[x[0]]})).filter(o=>o.b&&o.b.k!=='road'&&!o.b.swim);
   if(CM.mode==='place'&&CM.pv)objs.push({x:[CM.k,CM.pv[0],CM.pv[1]],b:BK[CM.k],ghost:true});
   objs.sort((a,b)=>depth(a.b,a.x[1],a.x[2])-depth(b.b,b.x[1],b.x[2]));
   const bld=objs.map(o=>o.ghost?`<g opacity=".7">${o.b.cells.map(([a,d])=>flat(o.x[1]+a,o.x[2]+d,1,1,1,'#ffd23f','opacity=".6"')).join('')}${drawB(o.b,o.x[1],o.x[2])}</g>`:`<g data-i="${o.i}">${drawB(o.b,o.x[1],o.x[2])}</g>`).join('');
   if(CM.mode==='place'){const b=BK[CM.k];for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)if(canPlace(b,c,r,g))over+=flat(c+.08,r+.08,.84,.84,b.on==='water'?-13:1,'#2bd99a','opacity=".55" stroke="#fff" stroke-width="1.5" class="ok-tile"');}
-  if(CM.mode==='bulldoze')C.it.forEach(x=>{const b=BK[x[0]];if(b)b.cells.forEach(([a,d])=>{over+=flat(x[1]+a+.06,x[2]+d+.06,.88,.88,1,'none','stroke="#ff5d5d" stroke-width="2.5" stroke-dasharray="5 4"')})});
+  if(CM.mode==='bulldoze')C.it.forEach(x=>{const b=BK[x[0]];if(b&&!b.swim)b.cells.forEach(([a,d])=>{over+=flat(x[1]+a+.06,x[2]+d+.06,.88,.88,1,'none','stroke="#ff5d5d" stroke-width="2.5" stroke-dasharray="5 4"')})});
   const x0=Pt(0,ROWS)[0]-30,x1=Pt(COLS,0)[0]+30,y0=-190,y1=Pt(COLS,ROWS)[1]+40;
   let rays='';for(let i=0;i<5;i++){const x=x0+(i+.6)*(x1-x0)/5;rays+=`<polygon points="${f1(x-14)},${y0} ${f1(x+16)},${y0} ${f1(x+70)},${f1(y1)} ${f1(x-10)},${f1(y1)}" fill="url(#ray)" opacity="${.5+.1*(i%2)}"/>`}
   let bub='';for(let i=0;i<14;i++){const x=x0+((i*97)%100)/100*(x1-x0),y=y1-20-((i*37)%60);bub+=bubble(x,y,2+(i%3),(i*0.7)%6)}
   return `<svg id="citySvg" viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Your reef">${ISO_DEFS}
-   <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="url(#sea)"/>${rays}${deep}${sides}${land}${ground}${bld}${over}<g class="bubbles">${bub}</g></svg>`;
+   <rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="url(#sea)"/>${rays}${deep}${sides}${land}${ground}${bld}${over}<g id="swimLayer"${CM.mode==='bulldoze'?' class="crab"':''}></g><g class="bubbles">${bub}</g></svg>`;
 }
-function thumbSvg(b){const inner=b.k==='road'?roadIso(0,0,new Set(['0,0','1,0','-1,0'])):(b.on==='water'?b.cells.map(([a,d])=>flat(a,d,1,1,0,'#1d6f94')).join(''):b.cells.map(([a,d])=>flat(a,d,1,1,0,b.on==='coast'?'#e8b48f':'#ecd7a6')).join(''))+drawB(b,0,0);
+function thumbSvg(b){const inner=b.swim?flat(0,0,1,1,0,'#1d6f94')+at(.5,.5,22,SPR[b.k]()):b.k==='road'?roadIso(0,0,new Set(['0,0','1,0','-1,0'])):(b.on==='water'?b.cells.map(([a,d])=>flat(a,d,1,1,0,'#1d6f94')).join(''):b.cells.map(([a,d])=>flat(a,d,1,1,0,b.on==='coast'?'#e8b48f':'#ecd7a6')).join(''))+drawB(b,0,0);
   return `<svg class="thumb" xmlns="http://www.w3.org/2000/svg" viewBox="-100 -200 300 300">${ISO_DEFS}<g>${inner}</g></svg>`}
 function shapeGrid(b){return `<span class="shape" style="grid-template-columns:repeat(${b.w},9px)">${b.rows.map(r=>[...r.padEnd(b.w,'.')].map(ch=>`<i class="${ch==='X'?'on':''}"></i>`).join('')).join('')}</span>`}
 function cityTile(ev,svg){const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());
   const a=p.x/(TW/2),b=p.y/(TH/2);return [Math.floor((a+b)/2),Math.floor((b-a)/2)]}
 function city(){
-  sess=null;const C=CITY();CM={mode:CM.mode==='bulldoze'||(CM.mode==='place'&&BK[CM.k])?CM.mode:null,k:CM.k,cat:CM.cat||'Basics',pv:CM.mode==='place'?CM.pv:null};
+  sess=null;const C=CITY();C.it.forEach(x=>{if(BK[x[0]]&&BK[x[0]].swim){x[1]=null;x[2]=null}}); // older saves had sea life on a squareCM={mode:CM.mode==='bulldoze'||(CM.mode==='place'&&BK[CM.k])?CM.mode:null,k:CM.k,cat:CM.cat||'Basics',pv:CM.mode==='place'?CM.pv:null};
   const lv=C.lv;const built=C.it.filter(x=>x[0]!=='road').length;const cb=BK[CM.k];
   const hint=CM.mode==='place'?(CM.pv?`Tap the same spot again to build the ${cb.n} there, or tap another green square to move it.`:`Building: ${cb.n}${SANDBOX?'':` (⭐ ${bprice(cb)})`}. Tap a green square${cb.cells.length>1?'. It marks the back corner, and you will see a preview first':''}.`)
-    :CM.mode==='bulldoze'?(SANDBOX?'Clean-up crab: tap something to remove it.':'Clean-up crab: tap something to remove it. You get half its price back.'):'Choose something to build, then tap the reef.';
+    :CM.mode==='bulldoze'?(SANDBOX?'Clean-up crab: tap something to remove it.':'Clean-up crab: tap something to remove it. You get all its EXP back.'):'Choose something to build, then tap the reef.';
   const tabs=el('div',{class:'tabs'},CATS.map(c=>el('button',{class:'chip'+(c===CM.cat?' on':''),onclick:()=>{CM.cat=c;city()}},c)));
   const shop=el('div',{class:'shop strip'},BLD.filter(b=>b.cat===CM.cat).map(b=>{const n=owned(b.k),full=n>=bmax(b),pr=bprice(b);
-    return el('button',{class:'sh'+(CM.mode==='place'&&CM.k===b.k?' on':''),'data-k':b.k,disabled:full||!affordable(pr),onclick:()=>{CM={mode:'place',k:b.k,cat:CM.cat,pv:null};city()}},
+    return el('button',{class:'sh'+(CM.mode==='place'&&CM.k===b.k?' on':''),'data-k':b.k,disabled:full||!affordable(pr),onclick:()=>{if(b.swim){buySwim(b);return}CM={mode:'place',k:b.k,cat:CM.cat,pv:null};city()}},
       el('div',{class:'tw',html:thumbSvg(b)}),el('b',null,b.n),
-      el('small',{html:`${shapeGrid(b)} ${b.cells.length} square${b.cells.length>1?'s':''}${b.on==='water'?' · open water':b.on==='coast'?' · reef edge':''}`}),
-      el('span',{class:'price'},full?'All built ✓':SANDBOX?'Free':`⭐ ${pr}`))}));
+      el('small',{html:b.swim?'🌊 Swims all around your reef':`${shapeGrid(b)} ${b.cells.length} square${b.cells.length>1?'s':''}${b.on==='water'?' · open water':b.on==='coast'?' · reef edge':''}`}),
+      el('span',{class:'price'},full?(b.swim?'All here ✓':'All built ✓'):SANDBOX?'Free':`⭐ ${pr}`))}));
   const map=el('div',{class:'isl',id:'cityMap',html:citySvg()});
   map.addEventListener('click',ev=>{const svg=map.querySelector('svg');const gi=ev.target.closest&&ev.target.closest('[data-i]');
     if(CM.mode==='bulldoze'&&gi){removeAt(+gi.dataset.i);return}const [c,r]=cityTile(ev,svg);cityTap(c,r)});
@@ -1302,11 +1308,11 @@ function city(){
       el('div',{class:'row'},CM.mode?el('button',{class:'btn alt',onclick:()=>{CM.mode=null;CM.pv=null;city()}},'Done'):null,
         el('button',{class:'btn alt'+(CM.mode==='bulldoze'?' on':''),id:'bulldozeBtn',onclick:()=>{CM={mode:CM.mode==='bulldoze'?null:'bulldoze',k:null,cat:CM.cat,pv:null};city()}},'🦀 Clean-up crab'),exp)),
     map));
-  window.scrollTo(0,sy);
+  window.scrollTo(0,sy);startSwim();
   document.querySelectorAll('svg.thumb').forEach(sv=>{try{const bb=sv.querySelector('g').getBBox();if(bb.width)sv.setAttribute('viewBox',`${bb.x-4} ${bb.y-4} ${bb.width+8} ${bb.height+8}`)}catch(e){}});
 }
 let CITY_BACK=null;
-function removeAt(i){const C=CITY();const x=C.it[i];if(!x)return;const back=SANDBOX?0:Math.floor((x[3]||BK[x[0]].p)/2);
+function removeAt(i){const C=CITY();const x=C.it[i];if(!x)return;const back=SANDBOX?0:(x[3]!=null?x[3]:BK[x[0]].p); // the clean-up crab gives back all the EXP paid
   C.it.splice(i,1);if(!SANDBOX){S.spent-=back;save()}toast(SANDBOX?'Removed':`Removed · +${back} EXP back`);city()}
 function cityTap(c,r){
   if(CM.mode==='place'){const b=BK[CM.k];const pr=bprice(b);
@@ -1319,6 +1325,46 @@ function cityTap(c,r){
   if(CM.mode==='bulldoze'){const i=occGrid()[c+','+r];if(i!=null)removeAt(i)}
 }
 function sandbox(){SANDBOX={lv:LV.length-1,it:[]};CM={mode:null,k:null,cat:'Basics',pv:null};city()}
+
+/* ---- sea life that swims freely around the reef ---- */
+// sprites are drawn around (0,0); f = which way the drawing faces (-1 left, 1 right)
+const SPR={
+ fish:()=>[[-12,-6,'#ffd23f'],[4,-10,'#ff8c2a'],[-4,4,'#7fe0ff'],[12,2,'#ffd23f'],[0,-20,'#ff7aa8']].map(([x,y,col])=>`<g transform="translate(${x} ${y})">${fishShape(col,.75)}</g>`).join(''),
+ seahorse:()=>`<g transform="translate(0 14)"><path d="M2 -34 Q14 -36 10 -26 Q8 -20 2 -22 Q8 -14 6 -4 Q4 6 -4 6 Q-8 4 -4 0 Q2 -4 -2 -10 Q-6 -16 -4 -24 Q-2 -32 2 -34Z" fill="#ff9f40"/><path d="M10 -30 l8 1" stroke="#ff9f40" stroke-width="3" stroke-linecap="round"/><circle cx="5" cy="-29" r="1.5" fill="#222"/><path d="M-5 -20 l-5 2 l4 3" fill="#ffc78a"/></g>`,
+ turtle:()=>`<path d="M-14 -6 l-12 -8 q4 10 10 12Z M-14 6 l-10 8 q8 0 12 -6Z M12 -6 l12 -9 q-2 10 -10 12Z M12 6 l9 8 q-7 0 -11 -5Z" fill="#6fae5a"/><ellipse cx="0" cy="0" rx="17" ry="12" fill="#3f8a4a"/><ellipse cx="0" cy="0" rx="12" ry="8" fill="#5fae5f"/><path d="M-6 -8 L-6 8 M6 -8 L6 8 M-12 0 L12 0" stroke="#3f8a4a" stroke-width="1.5"/><circle cx="21" cy="0" r="6" fill="#6fae5a"/><circle cx="23" cy="-2" r="1.3" fill="#222"/>`,
+ octopus:()=>`<g transform="translate(0 14)">${[-14,-8,-2,4,10,16].map((x,i)=>`<path d="M${x*.5} -14 Q${x} -6 ${x*1.1} 0 Q${x*1.4} 4 ${x*1.5+(i%2?4:-4)} 0" stroke="#d65a8a" stroke-width="4" fill="none" stroke-linecap="round"/>`).join('')}<ellipse cx="0" cy="-26" rx="14" ry="15" fill="#e86a9a"/><circle cx="-5" cy="-24" r="3" fill="#fff"/><circle cx="5" cy="-24" r="3" fill="#fff"/><circle cx="-5" cy="-23.5" r="1.5" fill="#222"/><circle cx="5" cy="-23.5" r="1.5" fill="#222"/><circle cx="-4" cy="-33" r="2.5" fill="#f59ac0"/></g>`,
+ ray:()=>`<path d="M0 -10 Q-10 -2 -34 0 Q-12 6 0 14 Q12 6 34 0 Q10 -2 0 -10Z" fill="#26476a"/><path d="M0 -6 Q-6 0 -20 1 Q-6 4 0 9" fill="#3d6690"/><path d="M0 14 L2 34" stroke="#26476a" stroke-width="2"/><circle cx="-4" cy="-6" r="1.4" fill="#fff"/><circle cx="4" cy="-6" r="1.4" fill="#fff"/>`,
+ shark:()=>`<g transform="scale(.9)"><path d="M14 -2 L44 -22 L38 0 L46 18 Z" fill="#6f8796"/><path d="M-50 2 Q-44 -18 -6 -20 Q26 -20 40 -2 Q26 14 -6 14 Q-40 14 -50 2Z" fill="#7f97a6"/><path d="M-48 4 Q-30 14 -6 14 Q24 14 36 2 Q10 8 -20 6 Q-40 6 -48 4Z" fill="#eef3f6"/><path d="M-12 -19 L-2 -42 L10 -19Z" fill="#6f8796"/><path d="M-14 8 L-4 24 L4 9Z" fill="#6f8796"/><circle cx="-36" cy="-4" r="2.6" fill="#123"/><path d="M-26 -6 v10 M-22 -7 v11 M-18 -7 v11" stroke="#5c7382" stroke-width="1.5"/><path d="M-48 4 q6 4 14 2" stroke="#33454f" stroke-width="1.6" fill="none"/></g>`,
+ whale:()=>`<g transform="scale(.8)"><path d="M-70 -10 Q-60 -48 0 -46 Q50 -44 60 -20 L82 -38 L80 -6 L60 -10 Q40 14 -50 10 Q-72 6 -70 -10Z" fill="#3d6690"/><path d="M-64 0 Q-20 14 40 0 Q0 22 -50 10Z" fill="#b9d7e8"/><circle cx="-48" cy="-16" r="3" fill="#fff"/><circle cx="-48" cy="-16" r="1.4" fill="#123"/></g>`
+};
+// f: facing (-1 left / 1 right / 0 no flip), sp: speed in squares a second, z: swimming height range, open: may leave the reef
+const SWIM={fish:{f:-1,sp:.9,z:[22,70]},seahorse:{f:1,sp:.3,z:[12,40]},turtle:{f:1,sp:.45,z:[30,80]},octopus:{f:0,sp:.3,z:[2,24]},
+  ray:{f:0,sp:.6,z:[24,60],open:1},shark:{f:-1,sp:.85,z:[50,100],open:1},whale:{f:-1,sp:.35,z:[80,130],open:1}};
+const SWIM_POS={};let swimRAF=null;
+function swimTarget(k){const o=SWIM[k];for(let n=0;n<60;n++){const c=Math.random()*COLS,r=Math.random()*ROWS;if(o.open||isLand(Math.floor(c),Math.floor(r)))return [c,r]}
+  return [COLS/2,ROWS/2]}
+function startSwim(){
+  const layer=document.getElementById('swimLayer');if(!layer)return;
+  const C=CITY();const list=[];const seen={};
+  C.it.forEach((x,i)=>{const b=BK[x[0]];if(!b||!b.swim)return;seen[x[0]]=(seen[x[0]]||0)+1;const key=(SANDBOX?'t':'')+x[0]+'_'+seen[x[0]];
+    let p=SWIM_POS[key];if(!p){const [c,r]=swimTarget(x[0]);const o=SWIM[x[0]];p=SWIM_POS[key]={c,r,z:o.z[0]+Math.random()*(o.z[1]-o.z[0]),t:swimTarget(x[0]),ph:Math.random()*6,dir:1}}
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('data-i',i);g.setAttribute('class','swimmer');
+    g.innerHTML=`<g class="flip">${SPR[x[0]]()}</g>`;layer.append(g);list.push({k:x[0],p,g,fl:g.firstChild})});
+  if(swimRAF)cancelAnimationFrame(swimRAF);if(!list.length)return;
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;let last=performance.now();
+  const draw=()=>list.forEach(s=>{const [x,y]=Pt(s.p.c,s.p.r,s.p.z+Math.sin(s.p.ph)*4);s.g.setAttribute('transform',`translate(${f1(x)},${f1(y)})`);
+    const f=SWIM[s.k].f;if(f)s.fl.setAttribute('transform',`scale(${s.p.dir*f<0?-1:1},1)`)});
+  const step=now=>{if(!document.contains(layer)){swimRAF=null;return}const dt=Math.min(.05,(now-last)/1000);last=now;
+    list.forEach(s=>{const o=SWIM[s.k],p=s.p;const dc=p.t[0]-p.c,dr=p.t[1]-p.r,d=Math.hypot(dc,dr);
+      if(d<.15)p.t=swimTarget(s.k);else{const m=Math.min(d,o.sp*dt);p.c+=dc/d*m;p.r+=dr/d*m;const sx=dc-dr;if(Math.abs(sx)>.05)p.dir=sx>0?1:-1}
+      p.ph+=dt*2.2});
+    draw();swimRAF=requestAnimationFrame(step)};
+  draw();if(!still)swimRAF=requestAnimationFrame(step);
+}
+function buySwim(b){const pr=bprice(b);
+  if(owned(b.k)>=bmax(b))return;if(!affordable(pr)){toast('Not enough EXP yet. Keep practising!');return}
+  CITY().it.push([b.k,null,null,pr]);if(!SANDBOX){S.spent+=pr;save()}
+  toast(`${b.k==='fish'?'A fish school':'A '+b.n.toLowerCase()} joined your reef!`);city()}
 
 window.P2={get sess(){return sess},sandbox,recap,ISO,day,dayPts,dayCap,maxOpen,setMax,IDIOMS,WS_THEMES,ITEMS,SEC_ITEMS,ENTRIES,TYPE_ORDER,markWord,markSyn,textAlts,synAlts,gcParse,get S(){return S},set S(v){S=v},resolveItem,home,subjects,city,goReef,mistakes,openSection,parentHome,today,canPlace,occGrid,BLD,BK,isLand,isCoast,Cloud,boot,qd,get SUBJ(){return SUBJ}};
 boot();
