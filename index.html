@@ -270,6 +270,10 @@ button.subj{box-shadow:0 2px 0 var(--line),inset 0 0 0 3px #bfe3ef}
 .wig2{animation:wiggle 1s ease-in-out infinite alternate-reverse;transform-box:fill-box;transform-origin:50% 0}
 @keyframes wiggle{to{transform:skewX(14deg)}}
 @media (prefers-reduced-motion:reduce){#citySvg *{animation:none!important}}
+.sciimg{display:block;max-width:100%;height:auto;margin:8px auto;border-radius:8px;background:#fff}
+.stem p{margin:0 0 6px}
+.spart{margin-top:14px}
+.sfb{margin-top:10px}.sfb .tips{margin:4px 0 0;padding-left:22px}.sfb .tips li{margin:3px 0}
 </style>
 </head>
 <body>
@@ -304,7 +308,7 @@ const IS_ARTIFACT=/claude|anthropic|claudeusercontent/.test(location.hostname)||
 const SUBJECTS=[
  {k:'en',name:'English',icon:'📘',ready:true,blurb:'Grammar, vocabulary, cloze, editing, visual text and synthesis'},
  {k:'ma',name:'Maths',icon:'🔢',ready:false,blurb:'Coming soon'},
- {k:'sc',name:'Science',icon:'🔬',ready:false,blurb:'Coming soon'}];
+ {k:'sc',name:'Science',icon:'🔬',ready:true,blurb:'P4 topics: 8 questions a day from one topic'}];
 const DEFAULT_MAX={en:5,ma:2,sc:2}; // sections open per day; parents can change it
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DEFAULT_SCHED={
@@ -320,7 +324,7 @@ const MAX_SECS=5, PER_DAY=2, Q_PER_DAY=5;
 // (= 40 x the sections open per day in each ready subject: 5 English sections -> 200).
 const SEC_CAP=40;
 const maxOpen=(subj='en')=>Math.max(1,Math.min(MAX_SECS,(S&&S.set.max&&S.set.max[subj])||DEFAULT_MAX[subj]||2));
-const dayCap=()=>SUBJECTS.filter(s=>s.ready).reduce((t,s)=>t+SEC_CAP*maxOpen(s.k),0);
+const dayCap=()=>SUBJECTS.filter(s=>s.ready).reduce((t,s)=>t+(s.k==='sc'?SCI_CAP:SEC_CAP*maxOpen(s.k)),0);
 const MCQ_PTS=6, MCQ_DONE=10;            // MCQ/Synthesis: 5 questions x 6 + 10 for finishing = 40
 const PASS_ANS=12, PASS_DONE=6, PASS_ALL5=4; // passages: (12 for answers + 6 for finishing) x 2 + 4 = 40
 const REDO_PTS=1;                         // fixing a wrong answer on a redo (counts towards the 40 and the 200)
@@ -455,9 +459,10 @@ function day(){const k=todayKey();if(!S.day||S.day.d!==k){S.day={d:k,s:{}}}retur
    Days with nothing open are rest days and do not break the streak. A missed practice day uses up a
    freeze day if there is one (parents award these); otherwise the streak starts again. */
 const dkey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const restDay=d=>!SUBJECTS.some(sb=>sb.ready&&(S.set.sched[d.getDay()]||[]).some(k=>SEC[k]&&SEC[k].subj===sb.k));
-function noteToday(){const open=SUBJECTS.filter(sb=>sb.ready).flatMap(sb=>openToday(sb.k));
-  if(open.length&&open.every(todayDone)&&!S.st.hist[todayKey()]){S.st.hist[todayKey()]=1;save();toast(`🔥 ${streak()}-day streak! Well done!`)}}
+const scOn=()=>SUBJECTS.some(sb=>sb.k==='sc'&&sb.ready);
+const restDay=d=>!scOn()&&!SUBJECTS.some(sb=>sb.ready&&(S.set.sched[d.getDay()]||[]).some(k=>SEC[k]&&SEC[k].subj===sb.k));
+function noteToday(){const open=SUBJECTS.filter(sb=>sb.ready&&sb.k!=='sc').flatMap(sb=>openToday(sb.k));
+  if((open.length||scOn())&&open.every(todayDone)&&(!scOn()||sciDone())&&!S.st.hist[todayKey()]){S.st.hist[todayKey()]=1;save();toast(`🔥 ${streak()}-day streak! Well done!`)}}
 function settleStreak(){const st=S.st;const y=new Date();y.setDate(y.getDate()-1);const yk=dkey(y);if(st.settled===yk)return;
   const first=Object.keys(st.hist).sort()[0];if(!first){st.settled=yk;save();return} // the streak starts on the first practice day
   const from=st.settled&&st.settled>=first?st.settled:null;const d=new Date((from||first)+'T12:00:00');if(from)d.setDate(d.getDate()+1);let used=0;
@@ -528,6 +533,10 @@ function subjects(){
   sess=null;settleStreak();noteToday();const d=new Date();const built=S.city.it.filter(x=>x[0]!=='road').length;
   const cards=SUBJECTS.map(sb=>{
     if(!sb.ready)return el('div',{class:'subj soon','data-subj':sb.k},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),el('div',{class:'sub'},'Coming soon'),el('span',{class:'soonTag'},'🔒 Not open yet'));
+    if(sb.k==='sc'){const T=sciTopic(),t=sciToday(),n=t.ids.filter(id=>id in t.r).length,all=T.mcq.concat(T.oe),m=all.filter(id=>S.done[id]==='c').length;
+      return el('button',{class:'subj','data-subj':'sc',onclick:sciHome},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
+        el('div',{class:'sub today'},n<t.ids.length?`${T.icon} ${T.name} · ${n}/${t.ids.length} questions done today`:'All 8 done for today! 🌟'),
+        el('div',{class:'sub'},`${m} of ${all.length} questions in this topic fully right`),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*m/all.length)}%`})))}
     const secs=secsOf(sb.k),ids=secs.flatMap(s=>SEC_ITEMS[s.key]);const m=mastered(ids),pct=Math.round(100*m/ids.length);
     const open=openToday(sb.k),left=open.filter(k=>!todayDone(k)).length;
     return el('button',{class:'subj','data-subj':sb.k,onclick:()=>{SUBJ=sb.k;home()}},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
@@ -1066,7 +1075,7 @@ function setMax(subj,n){n=Math.max(1,Math.min(MAX_SECS,n));S.set.max[subj]=n;
   for(const d in S.set.sched){let c=0;S.set.sched[d]=S.set.sched[d].filter(k=>!(SEC[k]&&SEC[k].subj===subj)||++c<=n)}save()}
 function parentHome(){
   const order=[1,2,3,4,5,6,0];
-  const blocks=SUBJECTS.filter(sb=>sb.ready).map(sb=>{const mx=maxOpen(sb.k);
+  const blocks=SUBJECTS.filter(sb=>sb.ready&&sb.k!=='sc').map(sb=>{const mx=maxOpen(sb.k);
     const tbl=el('table',{class:'sched'},el('tr',null,el('th',null,'Section'),order.map(d=>el('th',null,DAYS[d]))),
       secsOf(sb.k).map(s=>el('tr',null,el('td',null,s.name),order.map(d=>{const on=(S.set.sched[d]||[]).includes(s.key);
         const cb=el('input',{type:'checkbox','data-d':d,'data-s':s.key,checked:on,'aria-label':`${s.name} on ${DAYS[d]}`});
@@ -1085,7 +1094,8 @@ function parentHome(){
   const reset=el('button',{class:'btn alt',onclick:function(){if(this.dataset.arm){const keep=S.set;S=freshState();S.set=keep;save();toast('Progress reset.');subjects()}else{this.dataset.arm=1;this.textContent='Tap again to erase ALL progress, EXP and the reef'}}},'Reset progress');
   mount(topbar('For parents',()=>{parentOK=false;subjects()}),el('div',{class:'wrap'},
     blocks.flat(),
-    soon?el('p',{class:'muted small'},`${soon} will appear here when they are added. Suggested then: 2 sections a day for each subject.`):null,
+    scOn()?sciParent():null,
+    soon?el('p',{class:'muted small'},`${soon} will appear here when they are added. Suggested then: 2 English sections a day.`):null,
     el('h2',null,'Rewards'),el('div',{class:'card',id:'rewards'},
       el('p',{style:'margin-top:0'},streakLine()),
       el('p',{class:'muted small'},'A freeze day keeps the streak going when a practice day is missed (days with no sections open never break it).'),
@@ -1100,6 +1110,104 @@ function parentHome(){
       el('p',{class:'muted small'},`Total EXP earned: ${S.earned} · spent on the reef: ${S.spent} · questions correct: ${Object.values(S.done).filter(x=>x==='c').length}`),
       el('div',{class:'row'},el('button',{class:'btn',id:'sandboxBtn',onclick:sandbox},'🧪 Try every reef item (free test reef)'),el('button',{class:'btn alt',onclick:()=>{S.set.pin=null;save();parentOK=false;parentGate()}},'Change PIN'),reset))));
 }
+
+const SCI_META=[{"k":"PL","name":"Plant Parts and Functions","icon":"🌱","mcq":["PLm1","PLm2","PLm3","PLm4","PLm5","PLm6","PLm7","PLm8","PLm9","PLm10","PLm11","PLm12","PLm13","PLm14","PLm15","PLm16","PLm17","PLm18","PLm19","PLm20","PLm21","PLm22","PLm24","PLm25","PLm26","PLm28","PLm29","PLm30","PLm31","PLm32","PLm33","PLm34","PLm35","PLm36","PLm37"],"oe":["PLo1","PLo2","PLo3","PLo4","PLo5","PLo6","PLo7"]},{"k":"LV","name":"Living and Non-living Things","icon":"🐞","mcq":["LVm1","LVm2","LVm3","LVm4","LVm5","LVm6","LVm7","LVm8","LVm9","LVm10","LVm11","LVm12","LVm13","LVm14","LVm15","LVm16","LVm17","LVm18","LVm19","LVm20","LVm21","LVm22","LVm23","LVm25","LVm26","LVm27","LVm28","LVm29","LVm30","LVm31","LVm32","LVm33","LVm34","LVm35","LVm36","LVm37","LVm38","LVm39"],"oe":["LVo1","LVo2","LVo3","LVo4","LVo5","LVo6","LVo7","LVo8","LVo9","LVo10","LVo11","LVo12","LVo13","LVo14","LVo15","LVo16","LVo17"]},{"k":"LC","name":"Life Cycles","icon":"🦋","mcq":["LCm1","LCm2","LCm3","LCm4","LCm5","LCm6","LCm7","LCm8","LCm9","LCm11","LCm12","LCm13","LCm14","LCm15","LCm16","LCm17","LCm18","LCm19","LCm20","LCm21","LCm22","LCm23","LCm24","LCm25","LCm26","LCm27","LCm28","LCm29","LCm30","LCm31","LCm32"],"oe":["LCo1","LCo2","LCo3","LCo4","LCo5","LCo6","LCo7","LCo8","LCo9","LCo10","LCo12","LCo13","LCo14","LCo15"]},{"k":"MA","name":"Materials","icon":"🧱","mcq":["MAm1","MAm2","MAm3","MAm4","MAm5","MAm6","MAm7","MAm8","MAm9","MAm10","MAm11","MAm12","MAm13","MAm14","MAm15","MAm16","MAm17","MAm18","MAm19","MAm20","MAm21","MAm22","MAm23","MAm24","MAm25","MAm26","MAm27","MAm28","MAm29"],"oe":["MAo1","MAo2","MAo3","MAo4","MAo5","MAo6"]},{"k":"MT","name":"Matter","icon":"🧊","mcq":["MTm1","MTm2","MTm3","MTm4","MTm5","MTm6","MTm7","MTm8","MTm9","MTm10","MTm11","MTm12","MTm13","MTm14","MTm15","MTm16","MTm17","MTm18","MTm19","MTm20","MTm21","MTm22","MTm23","MTm24","MTm25","MTm26","MTm27","MTm28","MTm29","MTm30","MTm31","MTm32","MTm33","MTm34","MTm35","MTm37","MTm38","MTm39","MTm40","MTm41","MTm42","MTm43","MTm44","MTm45"],"oe":["MTo1","MTo2","MTo3","MTo4","MTo5","MTo7","MTo8","MTo9","MTo10","MTo11","MTo12","MTo13","MTo14","MTo15","MTo16","MTo17","MTo18","MTo19","MTo20"]},{"k":"MG","name":"Magnets","icon":"🧲","mcq":["MGm1","MGm2","MGm3","MGm4","MGm5","MGm6","MGm7","MGm8","MGm9","MGm10","MGm11","MGm12","MGm13","MGm14","MGm15","MGm16","MGm17","MGm18","MGm19","MGm20","MGm21","MGm22","MGm23","MGm24","MGm25","MGm27","MGm28","MGm29","MGm30","MGm31","MGm32","MGm33","MGm34"],"oe":["MGo1","MGo2","MGo3","MGo4","MGo5","MGo6","MGo7","MGo8","MGo9","MGo10","MGo11","MGo12"]},{"k":"LI","name":"Light","icon":"💡","mcq":["LIm1","LIm2","LIm3","LIm4","LIm5","LIm6","LIm7","LIm8","LIm9","LIm11","LIm12","LIm13","LIm14","LIm15","LIm16","LIm17","LIm18","LIm19","LIm20","LIm21","LIm22","LIm23","LIm24","LIm25","LIm26","LIm27","LIm28","LIm29","LIm30","LIm31","LIm32","LIm33","LIm34","LIm35","LIm36","LIm37","LIm38","LIm39","LIm40","LIm41","LIm42","LIm43","LIm44","LIm45","LIm46","LIm47","LIm48","LIm49","LIm50"],"oe":["LIo1","LIo2","LIo3","LIo4","LIo5","LIo6","LIo7","LIo8","LIo9","LIo10","LIo11","LIo12","LIo13","LIo14","LIo15","LIo16","LIo17","LIo18","LIo19","LIo20","LIo21","LIo22","LIo23"]},{"k":"HE","name":"Heat","icon":"🔥","mcq":["HEm1","HEm2","HEm3","HEm4","HEm5","HEm6","HEm7","HEm8","HEm9","HEm10","HEm11","HEm12","HEm13","HEm14","HEm15","HEm16","HEm17","HEm18","HEm19","HEm20","HEm21","HEm22","HEm23","HEm24","HEm25","HEm27","HEm28","HEm29","HEm30","HEm31","HEm32","HEm33","HEm34","HEm36","HEm37","HEm39","HEm40","HEm41","HEm42","HEm43","HEm44","HEm45","HEm46","HEm47","HEm48","HEm49","HEm50","HEm51","HEm52","HEm53","HEm54","HEm55","HEm56","HEm57"],"oe":["HEo1","HEo2","HEo3","HEo4","HEo5","HEo6","HEo7","HEo8","HEo9","HEo10","HEo11","HEo12","HEo13","HEo14","HEo15","HEo16","HEo17","HEo18","HEo19","HEo20","HEo21","HEo22","HEo23","HEo24","HEo25","HEo26"]},{"k":"HB","name":"Human Body Systems","icon":"🫀","mcq":["HBm1","HBm2","HBm3","HBm4","HBm5","HBm6","HBm7","HBm8","HBm9","HBm10","HBm11","HBm12","HBm13","HBm14","HBm15","HBm16","HBm17","HBm18","HBm19","HBm20","HBm21","HBm22","HBm23","HBm24","HBm25","HBm26","HBm27"],"oe":["HBo1","HBo2","HBo3","HBo4","HBo5","HBo6","HBo7","HBo8","HBo9","HBo10","HBo11"]}];
+/* ---------------- Science ----------------
+   Every day: 8 questions from the ONE topic the parent has opened (6 MCQ + 2 open-ended).
+   MCQ = 2 EXP each. Open-ended = the marks earned (marked by key points). Finishing all 8 = +20 EXP.
+   The questions and pictures live in science.js (a second file next to index.html), loaded when needed. */
+const SCI_MCQ=6, SCI_OE=2, SCI_MCQ_PTS=2, SCI_DONE=20, SCI_CAP=60;
+const sciTopic=()=>SCI_META.find(t=>t.k===(S.set.sciTopic||SCI_META[0].k))||SCI_META[0];
+let SCI_LOADING=null;
+function loadSci(){if(window.SCIENCE)return Promise.resolve(window.SCIENCE);
+  if(!SCI_LOADING)SCI_LOADING=new Promise((ok,no)=>{const s=document.createElement('script');s.src='science.js';s.onload=()=>window.SCIENCE?ok(window.SCIENCE):no();s.onerror=()=>{SCI_LOADING=null;no()};document.head.append(s)});
+  return SCI_LOADING}
+const sciQ=id=>{const T=window.SCIENCE.topics.find(t=>id.startsWith(t.k));return (id[2]==='m'?T.mcq:T.oe).find(q=>q.id===id)};
+// not tried first, then ones not fully right, then ones already right (shuffled inside each group)
+function sciPick(ids,n){const rank=id=>S.done[id]==null?0:(S.done[id]!=='c'?1:2);
+  return ids.map(id=>[rank(id),Math.random(),id]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,n).map(x=>x[2])}
+function sciToday(){const D=day();const T=sciTopic();
+  // a new set if there is none yet, or the parent changed the topic before any answer was given
+  if(!D.sci||(D.sci.t!==T.k&&!Object.keys(D.sci.r).length)){D.sci={t:T.k,ids:[...sciPick(T.mcq,SCI_MCQ),...sciPick(T.oe,SCI_OE)],r:{},b:0};save()}
+  return D.sci}
+const sciDone=()=>{const t=sciToday();return t.ids.every(id=>id in t.r)};
+const sciPts=()=>(day().scp||0);
+function sciGrant(n){const D=day();D.pts=D.pts||0;D.scp=D.scp||0;let g=Math.max(0,Math.min(n,dayCap()-D.pts,SCI_CAP-D.scp));
+  if(g>0){D.pts+=g;D.scp+=g;S.earned+=g}return g}
+
+/* marking. A key point is a list of acceptable answers; a+b = all of the words, a>b>c = in this order.
+   Words of 1–2 letters (A, X, 35…) must stand alone. */
+function sciNorm(s){return ' '+String(s||'').toLowerCase().replace(/[‘’]/g,"'").replace(/°/g,' ').replace(/\.(?!\d)/g,' ').replace(/[^a-z0-9.%'\s-]/g,' ').replace(/-/g,' ').replace(/\s+/g,' ')+' '}
+function sciFind(a,t,from){t=sciNorm(t).trim();if(!t)return -1;if(t.length<=2){const i=a.indexOf(' '+t+' ',Math.max(0,from-1));return i<0?-1:i+1}return a.indexOf(t,from)}
+function sciHit(pat,a){if(pat.includes('>')){let pos=0;for(const t of pat.split('>')){const i=sciFind(a,t,pos);if(i<0)return false;pos=i+1}return true}
+  return pat.split('+').every(t=>sciFind(a,t,0)>=0)}
+function sciMark(part,ans){const a=sciNorm(ans);const hits=part.kp.map(k=>k.k.some(p=>sciHit(p,a)));
+  const got=Math.round(2*part.kp.reduce((s,k,i)=>s+(hits[i]?k.mk:0),0))/2;return {hits,got:Math.min(part.m,got)}}
+
+function sciBody(txt){return el('div',{class:'stem'},String(txt||'').split('\n').map(ln=>{
+  const m=ln.trim().match(/^\[\[([A-Z]{2}_[^\]]+)\]\]$/);if(m){const src=window.SCIENCE.img[m[1]];return src?el('img',{src,class:'sciimg',alt:'diagram'}):null}
+  return el('p',{html:inline(ln.replace(/\[\[[A-Z]{2}_[^\]]+\]\]/g,''))})}))}
+
+function sciHome(){sess=null;SUBJ='sc';
+  mount(topbar('🔬 Science',subjects,true),el('div',{class:'wrap'},el('div',{class:'card center',id:'sciLoad'},'Loading the science questions…')));
+  loadSci().then(()=>sciScreen()).catch(()=>{const c=document.getElementById('sciLoad');if(c)c.textContent='Could not load the science questions. Ask a parent to check that science.js is uploaded next to index.html, then try again.'})}
+function sciScreen(){settleStreak();noteToday();
+  const T=sciTopic(),t=sciToday(),n=t.ids.filter(id=>id in t.r).length;const all=T.mcq.concat(T.oe),m=all.filter(id=>S.done[id]==='c').length;
+  if(t.t!==T.k)toast('Finish today\'s set first. The new topic starts tomorrow.');
+  const tiles=t.ids.map((id,i)=>{const r=t.r[id];const oe=id[2]==='o';const q=sciQ(id);
+    return el('button',{class:'tile'+(r?' fin':''),'data-q':id,onclick:()=>sciAsk(i)},el('div',{class:'ic'},r?(r.pts>=(oe?q.m:SCI_MCQ_PTS)?'✅':(r.pts>0?'🟡':'❌')):(oe?'✍️':'🔘')),
+      el('div',{class:'nm'},`Q${i+1} · ${oe?'Written answer':'MCQ'}`),
+      el('div',{class:'sub today'},r?`${r.pts} / ${oe?q.m:SCI_MCQ_PTS} ${oe?'marks':'EXP'}`:(oe?`${q.m} mark${q.m>1?'s':''}`:`${SCI_MCQ_PTS} EXP`)))});
+  mount(topbar('🔬 Science',subjects,true),el('div',{class:'wrap'},
+    el('div',{class:'hello'},el('div',null,el('h2',{style:'margin:0'},`${T.icon} ${sciTopic().name}`),
+      el('span',{class:'muted'},`Today: ${n}/${t.ids.length} answered · ⭐ ${sciPts()} EXP from science today · ${m} of ${all.length} questions in this topic fully right`))),
+    el('p',{class:'muted small'},`6 MCQ (${SCI_MCQ_PTS} EXP each) and 2 written answers (EXP = marks). Finish all 8 for +${SCI_DONE} EXP.`),
+    el('div',{class:'grid'},tiles),
+    n<t.ids.length?el('div',{class:'row',style:'margin-top:14px'},el('button',{class:'btn sun',id:'sciGo',onclick:()=>sciAsk(t.ids.findIndex(id=>!(id in t.r)))},n?'Continue':'Start')):el('div',{class:'card',style:'margin-top:14px'},'🌟 All 8 done today! Tap a question to look at your answer again.'),
+    el('div',{class:'foot'},el('button',{id:'parentBtn',onclick:parentGate},'For parents'))));
+}
+function sciProg(t,i){return el('div',{class:'prog'},t.ids.map((id,j)=>el('i',{class:(id in t.r?(t.r[id].ok?'ok':'on'):'')+(j===i?' on':'')})))}
+function sciAsk(i){const t=sciToday();const id=t.ids[i];if(!id)return sciScreen();const q=sciQ(id);const r=t.r[id];
+  const next=el('button',{class:'btn',id:'sciNext',style:r?'':'display:none',onclick:()=>{const j=t.ids.findIndex(x=>!(x in t.r));j<0?sciScreen():sciAsk(j)}},t.ids.every(x=>x in t.r)?'See today\'s results':'Next question ›');
+  const head=[topbar(`🔬 Q${i+1} of ${t.ids.length}`,sciScreen),sciProg(t,i)];
+  if(id[2]==='m'){
+    const opts=q.opts.length?q.opts:[1,2,3,4].map(n=>[n,'(see the picture)']);const fb=el('div',{class:'fb'});
+    const btns=opts.map(([n,txt])=>el('button',{class:'opt','data-o':n,onclick:()=>pick(n)},el('span',{class:'ol'},String(n)),el('span',{html:inline(txt)})));
+    function show(ch){btns.forEach(b=>{const n=+b.dataset.o;b.disabled=true;if(n===q.ans)b.classList.add(n===ch?'right':'reveal');else if(n===ch)b.classList.add('wrong')});
+      fb.className='fb '+(ch===q.ans?'good':'bad');fb.textContent=ch===q.ans?'✅ Correct!':`❌ Not quite. The answer is (${q.ans}).`;next.style.display=''}
+    function pick(ch){if(id in t.r)return;const ok=ch===q.ans;const g=ok?sciGrant(SCI_MCQ_PTS):0;t.r[id]={a:ch,ok,pts:ok?SCI_MCQ_PTS:0};
+      if(ok||S.done[id]!=='c')S.done[id]=ok?'c':'w';save();updExp();if(g)toast(`+${g} EXP`);show(ch);sciFinish()}
+    mount(...head,el('div',{class:'wrap'},el('div',{class:'card q'},sciBody(q.stem),el('div',{class:'opts'},btns),fb),el('div',{class:'row'},next)));
+    if(r)show(r.a);return}
+  // open-ended
+  const boxes=q.parts.map((p,j)=>el('textarea',{id:'sa'+j,rows:3,placeholder:'Type your answer here',autocapitalize:'sentences'}));
+  const out=el('div',{id:'sciFb'});const submit=el('button',{class:'btn submit',id:'sciSubmit',onclick:mark},'Check my answer');
+  function report(ans,res){out.innerHTML='';let got=0;
+    q.parts.forEach((p,j)=>{const R=res[j];got+=R.got;boxes[j].value=ans[j];boxes[j].disabled=true;boxes[j].classList.add(R.got>=p.m?'ok':(R.got>0?'':'no'));
+      const miss=p.kp.filter((k,x)=>!R.hits[x]);
+      out.append(el('div',{class:'card sfb','data-part':j},el('b',null,`${p.p||'Answer'} ${R.got} / ${p.m} mark${p.m>1?'s':''} ${R.got>=p.m?'✅':(R.got>0?'🟡':'❌')}`),
+        R.got>=p.m?el('p',{class:'fb good'},'All the key points are there. Well done!'):
+          el('div',null,el('p',{class:'fb try',style:'margin-bottom:4px'},'How to improve your answer:'),el('ul',{class:'tips'},miss.map(k=>el('li',null,k.h)))),
+        el('div',{class:'model'},el('b',null,'A full-mark answer'),p.model)))});
+    return got}
+  function mark(){if(id in t.r)return;const ans=boxes.map(b=>b.value.trim());if(ans.every(a=>!a)){toast('Type your answer first.');return}
+    const res=q.parts.map((p,j)=>sciMark(p,ans[j]));const got=res.reduce((s,R)=>s+R.got,0);const pts=Math.round(got);
+    const g=sciGrant(pts);t.r[id]={a:ans,ok:got>=q.m,pts:got,res:res.map(R=>R.hits)};S.done[id]=got>=q.m?'c':(S.done[id]==='c'?'c':'w');save();updExp();
+    report(ans,res);submit.remove();next.style.display='';toast(g?`+${g} EXP · ${got}/${q.m} marks`:`${got}/${q.m} marks`);sciFinish()}
+  mount(...head,el('div',{class:'wrap'},el('div',{class:'card q'},sciBody(q.body),
+    q.parts.map((p,j)=>el('div',{class:'spart'},el('p',{class:'stem'},el('b',null,p.p?p.p+' ':''),p.q,el('span',{class:'muted small'},` [${p.m}]`)),el('div',{class:'tin'},boxes[j]))),
+    el('p',{class:'muted small'},'Write in full sentences. Marks are given when the key points are in your answer.'),submit),out,el('div',{class:'row'},next)));
+  if(r)report(r.a,q.parts.map((p,j)=>({hits:r.res[j],got:sciMark(p,r.a[j]).got})))}
+function sciFinish(){const t=sciToday();if(t.b||!t.ids.every(id=>id in t.r))return;t.b=1;const g=sciGrant(SCI_DONE);save();updExp();
+  setTimeout(()=>toast(`🌟 All 8 science questions done! +${g} EXP`),900);noteToday()}
+
+/* parents: one topic open at a time */
+function sciParent(){const cur=sciTopic().k;
+  return [el('h2',null,'🔬 Science: topic open now'),el('div',{class:'card',id:'sciTopics'},
+    el('p',{class:'muted small',style:'margin-top:0'},`Only one topic is open at a time. Each day your child gets 8 questions from it: 6 MCQ (${SCI_MCQ_PTS} EXP each) and 2 written answers (EXP = marks), plus ${SCI_DONE} EXP for finishing all 8. A new topic starts with the next set of questions.`),
+    el('div',{class:'grid'},SCI_META.map(T=>{const all=T.mcq.concat(T.oe);const m=all.filter(id=>S.done[id]==='c').length;
+      return el('button',{class:'tile'+(T.k===cur?' fin':''),'data-topic':T.k,onclick:()=>{S.set.sciTopic=T.k;save();toast(`${T.name} is now open`);parentHome()}},
+        el('div',{class:'ic'},T.k===cur?'✅':T.icon),el('div',{class:'nm'},T.name),el('div',{class:'sub'},`${T.mcq.length} MCQ · ${T.oe.length} written · ${m} right`))})))]}
 
 /* ---------------- My Reef (isometric 3D underwater city builder, animated) ---------------- */
 const COLS=14,ROWS=10,TW=64,TH=32;
@@ -1515,7 +1623,7 @@ function buySwim(b){const pr=bprice(b);
   toast(`${b.k==='fish'?'A fish school':'A '+b.n.toLowerCase()} joined your reef!`);city()}
 function sandbox(){SANDBOX={lv:LV.length-1,it:[]};CM={mode:null,k:null,cat:'Basics',pv:null,rot:0};city()}
 
-window.P2={get sess(){return sess},sandbox,recap,ISO,day,dayPts,dayCap,maxOpen,setMax,IDIOMS,WS_THEMES,ITEMS,SEC_ITEMS,ENTRIES,TYPE_ORDER,markWord,markSyn,textAlts,synAlts,gcParse,get S(){return S},set S(v){S=v},resolveItem,home,subjects,city,goReef,mistakes,openSection,parentHome,today,canPlace,occGrid,BLD,BK,isLand,isCoast,Cloud,boot,qd,streak,settleStreak,noteToday,arcWin,ARC_PTS,todayDone,openToday,todayKey,get SUBJ(){return SUBJ}};
+window.P2={get sess(){return sess},sandbox,recap,ISO,day,dayPts,dayCap,maxOpen,setMax,IDIOMS,WS_THEMES,ITEMS,SEC_ITEMS,ENTRIES,TYPE_ORDER,markWord,markSyn,textAlts,synAlts,gcParse,get S(){return S},set S(v){S=v},resolveItem,home,subjects,city,goReef,mistakes,openSection,parentHome,today,canPlace,occGrid,BLD,BK,isLand,isCoast,Cloud,boot,qd,streak,settleStreak,noteToday,arcWin,ARC_PTS,todayDone,openToday,todayKey,get SUBJ(){return SUBJ},sciHome,sciScreen,sciAsk,sciToday,sciMark,sciNorm,sciTopic,sciDone,loadSci,SCI_META};
 boot();
 </script>
 </body>
