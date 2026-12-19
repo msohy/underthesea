@@ -535,13 +535,11 @@ function subjects(){
     if(!sb.ready)return el('div',{class:'subj soon','data-subj':sb.k},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),el('div',{class:'sub'},'Coming soon'),el('span',{class:'soonTag'},'🔒 Not open yet'));
     if(sb.k==='sc'){const T=sciTopic(),t=sciToday(),n=t.ids.filter(id=>id in t.r).length,all=T.mcq.concat(T.oe),m=all.filter(id=>S.done[id]==='c').length;
       return el('button',{class:'subj','data-subj':'sc',onclick:sciHome},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
-        el('div',{class:'sub today'},n<t.ids.length?`${T.icon} ${T.name} · ${n}/${t.ids.length} questions done today`:'All 8 done for today! 🌟'),
-        el('div',{class:'sub'},`${m} of ${all.length} questions in this topic fully right`),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*m/all.length)}%`})))}
+        el('div',{class:'sub today'},n<t.ids.length?`${T.icon} ${T.name}`:`${T.icon} ${T.name} · All done for today! 🌟`),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*m/all.length)}%`})))}
     const secs=secsOf(sb.k),ids=secs.flatMap(s=>SEC_ITEMS[s.key]);const m=mastered(ids),pct=Math.round(100*m/ids.length);
     const open=openToday(sb.k),left=open.filter(k=>!todayDone(k)).length;
     return el('button',{class:'subj','data-subj':sb.k,onclick:()=>{SUBJ=sb.k;home()}},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
-      el('div',{class:'sub today'},open.length?(left?`${left} of ${open.length} section${open.length>1?'s':''} to do today`:'All done for today! 🌟'):'No sections open today'),
-      el('div',{class:'sub'},`${m} of ${ids.length} questions correct`),el('div',{class:'bar'},el('i',{style:`width:${pct}%`})))});
+      el('div',{class:'sub today'},open.length?(left?sb.blurb:'All done for today! 🌟'):'No sections open today'),el('div',{class:'bar'},el('i',{style:`width:${pct}%`})))});
   mount(el('div',{class:'top'},el('h1',null,APP_NAME),Cloud.user?el('span',{class:'sync',id:'sync'},statusText()):null,el('span',{class:'exp',id:'expPill'},`⭐ ${bal()} EXP`),logoutBtn()),
     el('div',{class:'wrap'},
     el('div',{class:'hello'},el('h2',{style:'margin:0'},Cloud.user?`Hi, ${Cloud.name}!`:'Hi there!'),
@@ -1246,9 +1244,12 @@ const owned=k=>CITY().it.filter(x=>x[0]===k).length;
 const bprice=b=>SANDBOX?0:b.p+b.step*owned(b.k);
 const bmax=b=>SANDBOX?99:b.max;
 const affordable=pr=>!!SANDBOX||bal()>=pr;
-// turning a building 90 degrees swaps its columns and rows (x[4] = 1 when turned)
-const cellsOf=(b,rot)=>rot?b.cells.map(([x,y])=>[y,x]):b.cells;
-const dimsOf=(b,rot)=>rot?[b.h,b.w]:[b.w,b.h];
+// x[4] = how many quarter turns (0-3). In this slanted view an item shows one of two sides, so odd turns swap
+// its columns and rows and even turns keep them.
+const odd=rot=>((rot|0)&1)===1;
+const ANG=['0°','90°','180°','270°'];
+const cellsOf=(b,rot)=>odd(rot)?b.cells.map(([x,y])=>[y,x]):b.cells;
+const dimsOf=(b,rot)=>odd(rot)?[b.h,b.w]:[b.w,b.h];
 function isLand(c,r,lv=CITY().lv){if(c<0||r<0||c>=COLS||r>=ROWS)return false;const L=LV[lv];const dx=(c+0.5-COLS/2)/L.rx,dy=(r+0.5-ROWS/2)/L.ry;return dx*dx+dy*dy<=1}
 function isCoast(c,r){return isLand(c,r)&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>!isLand(c+a,r+b))}
 function occGrid(){const g={};CITY().it.forEach((x,i)=>{const b=BK[x[0]];if(!b||b.swim)return;cellsOf(b,x[4]).forEach(([a,d])=>g[(x[1]+a)+','+(x[2]+d)]=i)});return g}
@@ -1472,7 +1473,7 @@ const ISO={
 };
 function roadIso(c,r,set,rot){const k=(a,b)=>set.has((c+a)+','+(r+b));let s=flat(c+.02,r+.02,.96,.96,.2,'#d8c49a');const A='#f3e7c8';
   s+=flat(c+.25,r+.25,.5,.5,.4,A);const arms=[[1,0],[-1,0],[0,1],[0,-1]].filter(([a,b])=>k(a,b));
-  (arms.length?arms:(rot?[[0,1],[0,-1]]:[[1,0],[-1,0]])).forEach(([a,b])=>{if(a)s+=flat(a>0?c+.5:c,r+.25,.5,.5,.4,A);else s+=flat(c+.25,b>0?r+.5:r,.5,.5,.4,A);
+  (arms.length?arms:(odd(rot)?[[0,1],[0,-1]]:[[1,0],[-1,0]])).forEach(([a,b])=>{if(a)s+=flat(a>0?c+.5:c,r+.25,.5,.5,.4,A);else s+=flat(c+.25,b>0?r+.5:r,.5,.5,.4,A);
     s+=line3([c+.5+(a?a*.08:0),r+.5+(b?b*.08:0),.6],[c+.5+a*.5,r+.5+b*.5,.6],'#ff9ec0',2,'stroke-dasharray="2 6"')});
   return s+gEll(c+.5,r+.5,.05,.7,'#7fe0ff','class="glow"')}
 
@@ -1543,7 +1544,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAnim();
 
 /* ---- the map ---- */
 let CM={mode:null,k:null,cat:'Basics',pv:null,rot:0};
-function drawB(b,c,r,rot){XF=rot?{c0:c,r0:r}:null;try{return ISO[b.k](c,r)}finally{XF=null}}
+function drawB(b,c,r,rot){XF=odd(rot)?{c0:c,r0:r}:null;try{return ISO[b.k](c,r)}finally{XF=null}}
 const depth=(b,c,r,rot)=>{const [w,h]=dimsOf(b,rot);return (c+w/2)+(r+h/2)};
 function citySvg(){
   const C=CITY(),g=occGrid();let sides='',land='',ground='',over='',deep='';
@@ -1560,6 +1561,7 @@ function citySvg(){
   objs.sort((a,b)=>a.d-b.d);
   if(CM.mode==='place'){const b=BK[CM.k];for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)if(canPlace(b,c,r,g,CM.rot))over+=flat(c+.08,r+.08,.84,.84,b.on==='water'?-13:1,'#2bd99a','opacity=".55" stroke="#fff" stroke-width="1.5" class="ok-tile"');}
   if(CM.mode==='bulldoze')C.it.forEach(x=>{const b=BK[x[0]];if(b&&!b.swim)cellsOf(b,x[4]).forEach(([a,d])=>{over+=flat(x[1]+a+.06,x[2]+d+.06,.88,.88,1,'none','stroke="#ff5d5d" stroke-width="2.5" stroke-dasharray="5 4"')})});
+  if(CM.mode==='move')C.it.forEach(x=>{const b=BK[x[0]];if(b&&!b.swim)cellsOf(b,x[4]).forEach(([a,d])=>{over+=flat(x[1]+a+.06,x[2]+d+.06,.88,.88,1,'none','stroke="#3ec5ff" stroke-width="2.5" stroke-dasharray="5 4"')})});
   const x0=Pt(0,ROWS)[0]-30,x1=Pt(COLS,0)[0]+30,y0=-190,y1=Pt(COLS,ROWS)[1]+40;
   let rays='';for(let i=0;i<5;i++){const x=x0+(i+.6)*(x1-x0)/5;rays+=`<polygon class="glow" style="animation-delay:-${i}s" points="${f1(x-14)},${y0} ${f1(x+16)},${y0} ${f1(x+70)},${f1(y1)} ${f1(x-10)},${f1(y1)}" fill="url(#ray)" opacity="${.5+.1*(i%2)}"/>`}
   let bub='';for(let i=0;i<14;i++){const x=x0+((i*97)%100)/100*(x1-x0),y=y1-20-((i*37)%60);bub+=bubble(x,y,2+(i%3),(i*0.7)%6)}
@@ -1575,30 +1577,31 @@ function cityTile(ev,svg){const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.
   const a=p.x/(TW/2),b=p.y/(TH/2);return [Math.floor((a+b)/2),Math.floor((b-a)/2)]}
 function city(){
   sess=null;stopAnim();const C=CITY();C.it.forEach(x=>{if(BK[x[0]]&&BK[x[0]].swim){x[1]=null;x[2]=null}}); // older saves had sea life on a square
-  CM={mode:CM.mode==='bulldoze'||(CM.mode==='place'&&BK[CM.k])?CM.mode:null,k:CM.k,cat:CM.cat||'Basics',pv:CM.mode==='place'?CM.pv:null,rot:CM.rot||0};
+  CM={mode:CM.mode==='bulldoze'||CM.mode==='move'||(CM.mode==='place'&&BK[CM.k])?CM.mode:null,k:CM.k,cat:CM.cat||'Basics',pv:CM.mode==='place'?CM.pv:null,rot:CM.rot||0,mv:CM.mode==='place'?CM.mv:null};
   const lv=C.lv;const built=C.it.filter(x=>x[0]!=='road').length;const cb=BK[CM.k];
-  const hint=CM.mode==='place'?(CM.pv?`Tap the same spot again to build the ${cb.n} there. Tap ↻ Rotate to turn it, or tap another green square to move it.`:`Building: ${cb.n}${SANDBOX?'':` (⭐ ${bprice(cb)})`}. Tap ↻ Rotate to turn it, then tap a green square to see where it goes.`)
+  const hint=CM.mode==='move'?'Move: tap something on your reef to pick it up.':CM.mode==='place'&&CM.mv?(CM.pv?`Tap the same spot again to put the ${cb.n} down. ↻ Rotate turns it 90° (now ${ANG[CM.rot]}).`:`Moving the ${cb.n}. Tap ↻ Rotate to turn it, then tap a green square.`):CM.mode==='place'?(CM.pv?`Tap the same spot again to build the ${cb.n} there. Tap ↻ Rotate to turn it, or tap another green square to move it.`:`Building: ${cb.n}${SANDBOX?'':` (⭐ ${bprice(cb)})`}. Tap ↻ Rotate to turn it, then tap a green square to see where it goes.`)
     :CM.mode==='bulldoze'?(SANDBOX?'Clean-up crab: tap something to remove it.':'Clean-up crab: tap something to remove it. You get all its EXP back.'):'Choose something to build, then tap the reef. Sea life and divers swim all around.';
   const tabs=el('div',{class:'tabs'},CATS.map(c=>el('button',{class:'chip'+(c===CM.cat?' on':''),onclick:()=>{CM.cat=c;city()}},c)));
   const shop=el('div',{class:'shop strip'},BLD.filter(b=>b.cat===CM.cat).map(b=>{const n=owned(b.k),full=n>=bmax(b),pr=bprice(b);
-    return el('button',{class:'sh'+(CM.mode==='place'&&CM.k===b.k?' on':''),'data-k':b.k,disabled:full||!affordable(pr),onclick:()=>{if(b.swim){buySwim(b);return}CM={mode:'place',k:b.k,cat:CM.cat,pv:null,rot:0};city()}},
+    return el('button',{class:'sh'+(CM.mode==='place'&&CM.k===b.k?' on':''),'data-k':b.k,disabled:full||!affordable(pr),onclick:()=>{if(b.swim){buySwim(b);return}cancelMove();CM={mode:'place',k:b.k,cat:CM.cat,pv:null,rot:0};city()}},
       el('div',{class:'tw',html:thumbSvg(b)}),el('b',null,b.n),
       el('small',{html:b.swim?`🌊 Swims all around your reef${n?` · ${n} here`:''}`:`${shapeGrid(b)} ${b.cells.length} square${b.cells.length>1?'s':''}${b.on==='water'?' · open water':b.on==='coast'?' · reef edge':''}`}),
       el('span',{class:'price'},full?(b.swim?'All here ✓':'All built ✓'):SANDBOX?'Free':`⭐ ${pr}`))}));
   const map=el('div',{class:'isl',id:'cityMap',html:citySvg()});
   map.addEventListener('click',ev=>{const svg=map.querySelector('svg');const gi=ev.target.closest&&ev.target.closest('[data-i]');
-    if(CM.mode==='bulldoze'&&gi){removeAt(+gi.dataset.i);return}const [c,r]=cityTile(ev,svg);cityTap(c,r)});
+    if(CM.mode==='bulldoze'&&gi){removeAt(+gi.dataset.i);return}if(CM.mode==='move'&&gi){pickUp(+gi.dataset.i);return}const [c,r]=cityTile(ev,svg);cityTap(c,r)});
   const exp=SANDBOX?el('button',{class:'btn alt',onclick:()=>{SANDBOX={lv:LV.length-1,it:[]};city()}},'Clear test reef'):(lv<LV.length-1?el('button',{class:'btn sun',id:'expandBtn',disabled:bal()<EXPAND[lv],onclick:()=>{if(bal()<EXPAND[lv])return;S.spent+=EXPAND[lv];S.city.lv++;save();toast('🪸 Your reef grew bigger!');city()}},`🪸 Bigger reef · ⭐ ${EXPAND[lv]}`):null);
-  const back=SANDBOX?()=>{stopAnim();SANDBOX=null;CM={mode:null,k:null,cat:'Basics',pv:null,rot:0};parentHome()}:()=>{stopAnim();(CITY_BACK||subjects)()};
+  const back=SANDBOX?()=>{cancelMove();stopAnim();SANDBOX=null;CM={mode:null,k:null,cat:'Basics',pv:null,rot:0};parentHome()}:()=>{cancelMove();stopAnim();(CITY_BACK||subjects)()};
   const sy=window.scrollY;
   mount(topbar(SANDBOX?'Test reef (parents)':'My Reef',back),el('div',{class:'wrap'},
     el('div',{class:'row',style:'justify-content:space-between;margin-bottom:8px'},el('h2',{style:'margin:0'},SANDBOX?'🧪 Try every item for free':`🪸 ${LVNAME[lv]}`),
       el('span',{class:'muted'},SANDBOX?'This test reef is not saved and does not change your child\'s reef.':`⭐ ${bal()} EXP to spend · ${built} things built`)),
     tabs,shop,
     el('div',{class:'cbar'},el('div',{class:'hint',id:'cityHint'},hint),
-      el('div',{class:'row'},CM.mode==='place'?el('button',{class:'btn',id:'rotateBtn',onclick:()=>{CM.rot=CM.rot?0:1;city()}},`↻ Rotate ${shapeGridText(cb,CM.rot)}`):null,
-        CM.mode?el('button',{class:'btn alt',onclick:()=>{CM.mode=null;CM.pv=null;city()}},'Done'):null,
-        el('button',{class:'btn alt'+(CM.mode==='bulldoze'?' on':''),id:'bulldozeBtn',onclick:()=>{CM={mode:CM.mode==='bulldoze'?null:'bulldoze',k:null,cat:CM.cat,pv:null,rot:0};city()}},'🦀 Clean-up crab'),exp)),
+      el('div',{class:'row'},CM.mode==='place'?el('button',{class:'btn',id:'rotateBtn',onclick:()=>{CM.rot=((CM.rot|0)+1)%4;city()}},`↻ Rotate · ${ANG[CM.rot|0]} ${shapeGridText(cb,CM.rot)}`):null,
+        CM.mode?el('button',{class:'btn alt',id:'doneBtn',onclick:()=>{cancelMove();CM.mode=null;CM.pv=null;city()}},CM.mv?'Cancel move':'Done'):null,
+        el('button',{class:'btn alt'+(CM.mode==='move'||CM.mv?' on':''),id:'moveBtn',onclick:()=>{const on=CM.mode==='move';cancelMove();CM={mode:on?null:'move',k:null,cat:CM.cat,pv:null,rot:0};city()}},'✋ Move'),
+        el('button',{class:'btn alt'+(CM.mode==='bulldoze'?' on':''),id:'bulldozeBtn',onclick:()=>{cancelMove();CM={mode:CM.mode==='bulldoze'?null:'bulldoze',k:null,cat:CM.cat,pv:null,rot:0};city()}},'🦀 Clean-up crab'),exp)),
     map));
   window.scrollTo(0,sy);
   document.querySelectorAll('svg.thumb').forEach(sv=>{try{const bb=sv.querySelector('g').getBBox();if(bb.width)sv.setAttribute('viewBox',`${bb.x-4} ${bb.y-4} ${bb.width+8} ${bb.height+8}`)}catch(e){}});
@@ -1607,7 +1610,17 @@ function city(){
 let CITY_BACK=null;
 function removeAt(i){const C=CITY();const x=C.it[i];if(!x)return;const back=SANDBOX?0:(x[3]!=null?x[3]:BK[x[0]].p); // the clean-up crab gives back all the EXP paid
   C.it.splice(i,1);if(!SANDBOX){S.spent-=back;save()}toast(SANDBOX?'Removed':`Removed · +${back} EXP back`);city()}
+/* moving: the item is lifted off the reef (no EXP is spent or given back) and put down again with ✋ Move.
+   If the move is cancelled it goes back exactly where it was. */
+function pickUp(i){const C=CITY();const x=C.it[i];if(!x||!BK[x[0]]||BK[x[0]].swim)return;C.it.splice(i,1);
+  CM={mode:'place',k:x[0],cat:CM.cat,pv:null,rot:x[4]|0,mv:x};city()}
+function cancelMove(){if(CM&&CM.mv){CITY().it.push(CM.mv);CM.mv=null;CM.mode=null;CM.pv=null;if(!SANDBOX)save()}}
 function cityTap(c,r){
+  if(CM.mode==='move'){const i=occGrid()[c+','+r];if(i!=null)pickUp(i);return}
+  if(CM.mode==='place'&&CM.mv){const b=BK[CM.k];
+    if(!canPlace(b,c,r,occGrid(),CM.rot)){toast(b.on==='water'?'This goes in the open water beyond the reef!':b.on==='coast'?'This must be on the reef edge.':'It does not fit there. Try a green square.');return}
+    if(b.k!=='road'&&!(CM.pv&&CM.pv[0]===c&&CM.pv[1]===r)){CM.pv=[c,r];city();return}
+    const x=CM.mv;CITY().it.push([x[0],c,r,x[3],CM.rot|0]);CM={mode:'move',k:null,cat:CM.cat,pv:null,rot:0};if(!SANDBOX)save();toast(`${b.n} moved!`);city();return}
   if(CM.mode==='place'){const b=BK[CM.k];const pr=bprice(b);
     if(!canPlace(b,c,r,occGrid(),CM.rot)){toast(b.on==='water'?'This goes in the open water beyond the reef!':b.on==='coast'?'This must be built on the reef edge.':'It does not fit there. Try a green square.');return}
     if(!affordable(pr)){toast('Not enough EXP yet. Keep practising!');CM.mode=null;city();return}
