@@ -281,6 +281,9 @@ input.mans{font-size:20px;padding:10px 14px;border:2px solid var(--line);border-
 .msol ol,.steps{margin:6px 0 0;padding-left:24px}.msol li,.steps li{margin:4px 0}.lex{margin-top:12px}
 .weakview{width:100%;height:70vh;border:2px solid var(--line);border-radius:14px;background:#fff}
 .btn.small{padding:6px 12px;font-size:15px}
+.msec{margin-bottom:12px}.qdots{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.qdot{width:46px;height:46px;border-radius:50%;border:2px solid var(--line);background:#f6fafc;font-weight:800;font-size:17px;color:var(--ink,#16324a)}
+.qdot.ok{background:#e3f6ea;border-color:var(--good)}.qdot.part{background:#fff3d6;border-color:#e0a800}.qdot.no{background:#fdeeee;border-color:var(--bad)}
 </style>
 </head>
 <body>
@@ -306,6 +309,7 @@ const FIREBASE_CONFIG = {
 };
 /* ===================================================================== */
 const APP_NAME='Reef Wonder';
+const BUILD='26 Dec 2026, 8.49 AM'; // shown at the bottom of the subject page, so you can tell which version is loaded
 // P5 accounts use their own username domain, so they never clash with Island Wonder (P6) accounts,
 // and the existing Firestore rule (students/{uid}) already covers them. No Firebase changes needed.
 const EMAIL_DOMAIN='p5reef.paper2practice.app';
@@ -547,7 +551,7 @@ function subjects(){
         el('div',{class:'sub today'},n<t.ids.length?`${T.icon} ${T.name}`:`${T.icon} ${T.name} · All done for today! 🌟`),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*m/all.length)}%`})))}
     if(sb.k==='ma'){const T=maTopic(),M=maS(),all=MA_META.reduce((n,t)=>n+t.mcq.length+t.sa.length+t.wp.length,0),asked=Object.keys(M.asked).length,s=M.set;
       return el('button',{class:'subj','data-subj':'ma',onclick:maHome},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
-        el('div',{class:'sub today'},isWeekend(new Date())&&!(s&&!s.fin)?'🌴 Weekend rest day':(maDoneToday()?`${T.icon} ${T.name} · All done for today! 🌟`:`${T.icon} ${(s&&!s.fin?MA_META.find(t=>t.k===s.t):T).name}`)),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*asked/all)}%`})))}
+        el('div',{class:'sub today'},isWeekend(new Date())&&!maDoneToday()?`${T.icon} ${(s&&!s.fin?MA_META.find(t=>t.k===s.t):T).name} · optional at the weekend`:(maDoneToday()?`${T.icon} ${T.name} · All done for today! 🌟`:`${T.icon} ${(s&&!s.fin?MA_META.find(t=>t.k===s.t):T).name}`)),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*asked/all)}%`})))}
     const secs=secsOf(sb.k),ids=secs.flatMap(s=>SEC_ITEMS[s.key]);const m=mastered(ids),pct=Math.round(100*m/ids.length);
     const open=openToday(sb.k),left=open.filter(k=>!todayDone(k)).length;
     return el('button',{class:'subj','data-subj':sb.k,onclick:()=>{SUBJ=sb.k;home()}},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
@@ -561,7 +565,7 @@ function subjects(){
     el('div',{class:'hero',style:'margin-top:18px'},
       el('button',{class:'hcard h-island',onclick:()=>goReef(subjects),id:'goIsland'},el('span',{class:'big'},'🪸'),el('div',null,el('b',null,'My Reef'),el('span',null,built?`${built} things built · keep building!`:'Spend EXP to build your underwater city'))),
       el('button',{class:'hcard h-arc',onclick:()=>arcade(subjects),id:'goArcade'},el('span',{class:'big'},'🕹️'),el('div',null,el('b',null,'Arcade'),el('span',null,'Word games, idioms, riddles and jokes')))),
-    el('div',{class:'foot'},el('button',{id:'parentBtn',onclick:parentGate},'For parents'))));
+    el('div',{class:'foot'},el('button',{id:'parentBtn',onclick:parentGate},'For parents'),el('div',{class:'muted small',id:'build'},'Version '+BUILD))));
 }
 function goReef(back){CITY_BACK=back||subjects;city()}
 function home(){
@@ -1131,7 +1135,7 @@ const SCI_MCQ=6, SCI_OE=2, SCI_MCQ_PTS=2, SCI_DONE=20, SCI_CAP=60;
 const sciTopic=()=>SCI_META.find(t=>t.k===(S.set.sciTopic||SCI_META[0].k))||SCI_META[0];
 let SCI_LOADING=null;
 function loadSci(){if(window.SCIENCE)return Promise.resolve(window.SCIENCE);
-  if(!SCI_LOADING)SCI_LOADING=new Promise((ok,no)=>{const s=document.createElement('script');s.src='science.js';s.onload=()=>window.SCIENCE?ok(window.SCIENCE):no();s.onerror=()=>{SCI_LOADING=null;no()};document.head.append(s)});
+  if(!SCI_LOADING)SCI_LOADING=new Promise((ok,no)=>{const s=document.createElement('script');s.src='science.js?v='+BUILD;s.onload=()=>window.SCIENCE?ok(window.SCIENCE):no();s.onerror=()=>{SCI_LOADING=null;no()};document.head.append(s)});
   return SCI_LOADING}
 const sciQ=id=>{const T=window.SCIENCE.topics.find(t=>id.startsWith(t.k));return (id[2]==='m'?T.mcq:T.oe).find(q=>q.id===id)};
 // not tried first, then ones not fully right, then ones already right (shuffled inside each group)
@@ -1256,7 +1260,7 @@ const maTopic=()=>MA_META[Math.min(maS().ti,MA_META.length-1)];
 const maOn=()=>SUBJECTS.some(sb=>sb.k==='ma'&&sb.ready);
 let MA_LOADING=null;
 function loadMa(){if(window.MATHS)return Promise.resolve(window.MATHS);
-  if(!MA_LOADING)MA_LOADING=new Promise((ok,no)=>{const s=document.createElement('script');s.src='maths.js';s.onload=()=>window.MATHS?ok(window.MATHS):no();s.onerror=()=>{MA_LOADING=null;no()};document.head.append(s)});
+  if(!MA_LOADING)MA_LOADING=new Promise((ok,no)=>{const s=document.createElement('script');s.src='maths.js?v='+BUILD;s.onload=()=>window.MATHS?ok(window.MATHS):no();s.onerror=()=>{MA_LOADING=null;no()};document.head.append(s)});
   return MA_LOADING}
 const maQ=id=>window.MATHS.qs[id];
 const maLeft=T=>({mcq:T.mcq.filter(id=>!maS().asked[id]),sa:T.sa.filter(id=>!maS().asked[id]),wp:T.wp.filter(id=>!maS().asked[id])});
@@ -1283,8 +1287,7 @@ const isWeekendToday=()=>isWeekend(new Date());
 function maToday(){const m=maS();const s=m.set;
   if(s&&!s.fin)return s;
   if(s&&s.fin===todayKey())return s;
-  if(isWeekendToday())return null;
-  return maBuild()}
+  return maBuild()} // weekends too: optional there (weekends never affect the streak)
 const maDoneToday=()=>{const s=maS().set;return !!(s&&s.fin===todayKey())};
 function maGrant(n){const D=day();D.pts=D.pts||0;D.mp=D.mp||0;const g=Math.max(0,Math.min(n,dayCap()-D.pts,MA_CAP-D.mp));if(g>0){D.pts+=g;D.mp+=g;S.earned+=g}return g}
 
@@ -1308,23 +1311,27 @@ function maScreen(){settleStreak();noteToday();const m=maS(),s=maToday();const T
     el('span',{class:'muted'},s&&s.last?'Last set for this topic':`${left} new question${left===1?'':'s'} left in this topic after today`)));
   const learn=el('button',{class:'btn alt',id:'maLearn',onclick:()=>maLesson(T.k)},'📖 Learn this topic first (optional)');
   let body;
-  if(!s)body=el('div',{class:'card'},'🌴 Weekend rest day. No maths today! You can still read the lesson.');
-  else{const n=s.ids.filter(id=>id in s.r).length;
-    const tiles=s.ids.map((id,i)=>{const q=maQ(id),r=s.r[id];
-      return el('button',{class:'tile'+(r?' fin':''),'data-q':id,onclick:()=>maAsk(i)},el('div',{class:'ic'},r?(r.ok?'✅':(r.pts>0?'🟡':'❌')):({mcq:'🔘',sa:'✏️',wp:'🧩'})[q.k]),
-        el('div',{class:'nm'},`Q${i+1} · ${MA_KIND[q.k]}`),el('div',{class:'sub today'},r?`+${r.pts} EXP`:`${MA_PTS[q.k]} EXP`))});
-    body=el('div',null,el('div',{class:'grid'},tiles),
-      n<s.ids.length?el('div',{class:'row',style:'margin-top:14px'},el('button',{class:'btn sun',id:'maGo',onclick:()=>maAsk(s.ids.findIndex(id=>!(id in s.r)))},n?'Continue':'Start')):
+  {const n=s.ids.filter(id=>id in s.r).length;
+    // three sections: MCQ, short answer, word problems
+    const secs=['mcq','sa','wp'].map(k=>{const idx=s.ids.map((id,i)=>[id,i]).filter(([id])=>maQ(id).k===k);if(!idx.length)return null;
+      const done=idx.filter(([id])=>id in s.r).length,first=idx.find(([id])=>!(id in s.r));
+      return el('div',{class:'card msec','data-sec':k},el('div',{class:'row',style:'justify-content:space-between;align-items:center'},
+          el('h3',{style:'margin:0'},`${({mcq:'🔘',sa:'✏️',wp:'🧩'})[k]} ${({mcq:'MCQ',sa:'Short answer',wp:'Word problems'})[k]}`),
+          el('span',{class:'muted'},`${done}/${idx.length} done · ${MA_PTS[k]} EXP each`),
+          first?el('button',{class:'btn small','data-start':k,onclick:()=>maAsk(first[1])},done?'Continue':'Start'):el('span',{class:'fb good',style:'margin:0'},'All done ✅')),
+        el('div',{class:'qdots'},idx.map(([id,i],j)=>{const r=s.r[id];return el('button',{class:'qdot'+(r?(r.ok?' ok':(r.pts>0?' part':' no')):''),'data-q':id,onclick:()=>maAsk(i)},String(j+1))})))});
+    body=el('div',null,isWeekendToday()?el('p',{class:'card',style:'margin-top:0'},'🌴 It\'s the weekend, so maths is optional today and won\'t affect your streak. Any EXP you earn still counts!'):null,secs,
+      n<s.ids.length?el('div',{class:'row',style:'margin-top:14px'},el('button',{class:'btn sun',id:'maGo',onclick:()=>maAsk(s.ids.findIndex(id=>!(id in s.r)))},n?'Continue in order':'Start all in order')):
         el('div',{class:'card',style:'margin-top:14px'},s.last?'🎉 You finished this topic! Download your weaker questions below to practise them.':'🌟 All done for today! Tap a question to look at it again.'))}
   const done=MA_META.filter(t=>m.fin.includes(t.k)||t.k===T.k);
   mount(topbar('🔢 Maths',subjects,true),el('div',{class:'wrap'},top,
-    el('p',{class:'muted small'},`MCQ ${MA_PTS.mcq} EXP · short answer ${MA_PTS.sa} EXP · word problem ${MA_PTS.wp} EXP. Weekdays only.`),
+    el('p',{class:'muted small'},`MCQ ${MA_PTS.mcq} EXP · short answer ${MA_PTS.sa} EXP · word problem ${MA_PTS.wp} EXP. Optional at weekends.`),
     el('div',{class:'row',style:'margin-bottom:12px'},learn),body,
     el('h3',{style:'margin-top:22px'},'📄 Weaker questions to practise'),
     el('div',{class:'row'},done.map(t=>el('button',{class:'btn alt','data-weak':t.k,onclick:()=>maWeak(t.k,maScreen)},`${t.icon} ${t.name}`))),
     el('div',{class:'foot'},el('button',{id:'parentBtn',onclick:parentGate},'For parents'))))}
 
-function maAsk(i){const s=maToday()||maS().set;const id=s.ids[i];if(!id)return maScreen();const q=maQ(id),r=s.r[id];
+function maAsk(i){const s=maS().set;const id=s.ids[i];if(!id)return maScreen();const q=maQ(id),r=s.r[id];
   const next=el('button',{class:'btn',id:'maNext',style:r?'':'display:none',onclick:()=>{const j=s.ids.findIndex(x=>!(x in s.r));j<0?maScreen():maAsk(j)}},s.ids.every(x=>x in s.r)?'See today\'s results':'Next question ›');
   const head=[topbar(`🔢 Q${i+1} of ${s.ids.length} · ${MA_KIND[q.k]}`,maScreen),el('div',{class:'prog'},s.ids.map((x,j)=>el('i',{class:(x in s.r?(s.r[x].ok?'ok':'on'):'')+(j===i?' on':'')})))];
   const out=el('div',{id:'maFb'});
