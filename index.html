@@ -274,6 +274,13 @@ button.subj{box-shadow:0 2px 0 var(--line),inset 0 0 0 3px #bfe3ef}
 .stem p{margin:0 0 6px}
 .spart{margin-top:14px}
 .sfb{margin-top:10px}.sfb .tips{margin:4px 0 0;padding-left:22px}.sfb .tips li{margin:3px 0}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.85em;margin:0 3px}.fr i{font-style:normal;line-height:1.1;padding:0 2px}.fr i:first-child{border-bottom:2px solid currentColor}
+.mfig{overflow-x:auto;margin:8px 0}.mfig svg{display:block;width:100%;height:auto;margin:0 auto;background:#fff}
+.mtbl{border-collapse:collapse;margin:8px auto;background:#fff}.mtbl td,.mtbl th{border:1px solid #9bb;padding:6px 12px;text-align:center}.mtbl th{background:#e7f3f8}
+input.mans{font-size:20px;padding:10px 14px;border:2px solid var(--line);border-radius:12px;min-width:220px;flex:1;max-width:420px}input.mans.ok{border-color:var(--good);background:#f2fbf5}input.mans.no{border-color:var(--bad);background:#fdeeee}
+.msol ol,.steps{margin:6px 0 0;padding-left:24px}.msol li,.steps li{margin:4px 0}.lex{margin-top:12px}
+.weakview{width:100%;height:70vh;border:2px solid var(--line);border-radius:14px;background:#fff}
+.btn.small{padding:6px 12px;font-size:15px}
 </style>
 </head>
 <body>
@@ -307,9 +314,9 @@ const IS_ARTIFACT=/claude|anthropic|claudeusercontent/.test(location.hostname)||
    add its questions to DATA, and give it a renderer. Each subject keeps its own sections-per-day setting. */
 const SUBJECTS=[
  {k:'en',name:'English',icon:'📘',ready:true,blurb:'Grammar, vocabulary, cloze, editing, visual text and synthesis'},
- {k:'ma',name:'Maths',icon:'🔢',ready:false,blurb:'Coming soon'},
+ {k:'ma',name:'Maths',icon:'🔢',ready:true,blurb:'One topic a day, Monday to Friday'},
  {k:'sc',name:'Science',icon:'🔬',ready:true,blurb:'P4 topics: 8 questions a day from one topic'}];
-const DEFAULT_MAX={en:5,ma:2,sc:2}; // sections open per day; parents can change it
+const DEFAULT_MAX={en:2,ma:2,sc:2}; // sections open per day; parents can change it
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DEFAULT_SCHED={
  1:['GRAMMAR_MCQ','VOCAB_CLOZE','GRAMMAR_CLOZE','EDITING','SYNTHESIS'],
@@ -324,7 +331,7 @@ const MAX_SECS=5, PER_DAY=2, Q_PER_DAY=5;
 // (= 40 x the sections open per day in each ready subject: 5 English sections -> 200).
 const SEC_CAP=40;
 const maxOpen=(subj='en')=>Math.max(1,Math.min(MAX_SECS,(S&&S.set.max&&S.set.max[subj])||DEFAULT_MAX[subj]||2));
-const dayCap=()=>SUBJECTS.filter(s=>s.ready).reduce((t,s)=>t+(s.k==='sc'?SCI_CAP:SEC_CAP*maxOpen(s.k)),0);
+const dayCap=()=>SUBJECTS.filter(s=>s.ready).reduce((t,s)=>t+(s.k==='sc'?SCI_CAP:s.k==='ma'?MA_CAP:SEC_CAP*maxOpen(s.k)),0);
 const MCQ_PTS=6, MCQ_DONE=10;            // MCQ/Synthesis: 5 questions x 6 + 10 for finishing = 40
 const PASS_ANS=12, PASS_DONE=6, PASS_ALL5=4; // passages: (12 for answers + 6 for finishing) x 2 + 4 = 40
 const REDO_PTS=1;                         // fixing a wrong answer on a redo (counts towards the 40 and the 200)
@@ -333,7 +340,8 @@ const REDO_PTS=1;                         // fixing a wrong answer on a redo (co
 function freshState(){return {v:2,app:'p5reef',earned:0,spent:0,done:{},mis:{},rot:{},day:null,city:{lv:0,it:[]},set:{sched:JSON.parse(JSON.stringify(DEFAULT_SCHED)),pin:null,max:{...DEFAULT_MAX}},st:{start:todayKey(),hist:{},used:{},freezes:0,settled:null},gifts:0,t:0}}
 function migrate(s){const f=freshState();if(!s||s.v!==2)return f;
   for(const k in f)if(s[k]===undefined)s[k]=f[k];
-  s.city=s.city||f.city;s.city.it=s.city.it||[];s.set=s.set||f.set;s.set.sched=s.set.sched||f.set.sched;s.set.max={...DEFAULT_MAX,...(s.set.max||{})};s.st=s.st||{start:todayKey(),hist:{},used:{},freezes:0,settled:null};s.gifts=s.gifts||0;return s}
+  s.city=s.city||f.city;s.city.it=s.city.it||[];s.set=s.set||f.set;s.set.sched=s.set.sched||f.set.sched;s.set.max={...DEFAULT_MAX,...(s.set.max||{})};if(!s.set.maxV3){s.set.max.en=2;s.set.maxV3=1} // Maths and Science are in: English goes to 2 sections a day (parents can change it)
+  s.st=s.st||{start:todayKey(),hist:{},used:{},freezes:0,settled:null};s.gifts=s.gifts||0;return s}
 let S=null;
 const Cloud={on:false,auth:null,db:null,user:null,name:'',timer:null,status:''};
 const localKey=()=>Cloud.user?'p5reef_u_'+Cloud.user.uid:'p5reef_local';
@@ -456,13 +464,14 @@ function todayKey(){const d=new Date();return d.getFullYear()+'-'+String(d.getMo
 function day(){const k=todayKey();if(!S.day||S.day.d!==k){S.day={d:k,s:{}}}return S.day}
 /* ---------------- streak and freeze days ----------------
    A practice day = every section open that day (in every subject that is ready) is finished.
-   Days with nothing open are rest days and do not break the streak. A missed practice day uses up a
+   Weekends and days with nothing open are rest days and do not break the streak (practice on a weekend still adds to it). A missed practice day uses up a
    freeze day if there is one (parents award these); otherwise the streak starts again. */
 const dkey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const scOn=()=>SUBJECTS.some(sb=>sb.k==='sc'&&sb.ready);
-const restDay=d=>!scOn()&&!SUBJECTS.some(sb=>sb.ready&&(S.set.sched[d.getDay()]||[]).some(k=>SEC[k]&&SEC[k].subj===sb.k));
-function noteToday(){const open=SUBJECTS.filter(sb=>sb.ready&&sb.k!=='sc').flatMap(sb=>openToday(sb.k));
-  if((open.length||scOn())&&open.every(todayDone)&&(!scOn()||sciDone())&&!S.st.hist[todayKey()]){S.st.hist[todayKey()]=1;save();toast(`🔥 ${streak()}-day streak! Well done!`)}}
+const isWeekend=d=>d.getDay()===0||d.getDay()===6; // Saturdays and Sundays are always rest days
+const restDay=d=>isWeekend(d)||!scOn()&&!SUBJECTS.some(sb=>sb.ready&&(S.set.sched[d.getDay()]||[]).some(k=>SEC[k]&&SEC[k].subj===sb.k));
+function noteToday(){const open=SUBJECTS.filter(sb=>sb.ready&&sb.k!=='sc'&&sb.k!=='ma').flatMap(sb=>openToday(sb.k));
+  if((open.length||scOn())&&open.every(todayDone)&&(!scOn()||sciDone())&&(!maOn()||isWeekend(new Date())||maDoneToday())&&!S.st.hist[todayKey()]){S.st.hist[todayKey()]=1;save();toast(`🔥 ${streak()}-day streak! Well done!`)}}
 function settleStreak(){const st=S.st;const y=new Date();y.setDate(y.getDate()-1);const yk=dkey(y);if(st.settled===yk)return;
   const first=Object.keys(st.hist).sort()[0];if(!first){st.settled=yk;save();return} // the streak starts on the first practice day
   const from=st.settled&&st.settled>=first?st.settled:null;const d=new Date((from||first)+'T12:00:00');if(from)d.setDate(d.getDate()+1);let used=0;
@@ -536,6 +545,9 @@ function subjects(){
     if(sb.k==='sc'){const T=sciTopic(),t=sciToday(),n=t.ids.filter(id=>id in t.r).length,all=T.mcq.concat(T.oe),m=all.filter(id=>S.done[id]==='c').length;
       return el('button',{class:'subj','data-subj':'sc',onclick:sciHome},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
         el('div',{class:'sub today'},n<t.ids.length?`${T.icon} ${T.name}`:`${T.icon} ${T.name} · All done for today! 🌟`),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*m/all.length)}%`})))}
+    if(sb.k==='ma'){const T=maTopic(),M=maS(),all=MA_META.reduce((n,t)=>n+t.mcq.length+t.sa.length+t.wp.length,0),asked=Object.keys(M.asked).length,s=M.set;
+      return el('button',{class:'subj','data-subj':'ma',onclick:maHome},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
+        el('div',{class:'sub today'},isWeekend(new Date())&&!(s&&!s.fin)?'🌴 Weekend rest day':(maDoneToday()?`${T.icon} ${T.name} · All done for today! 🌟`:`${T.icon} ${(s&&!s.fin?MA_META.find(t=>t.k===s.t):T).name}`)),el('div',{class:'bar'},el('i',{style:`width:${Math.round(100*asked/all)}%`})))}
     const secs=secsOf(sb.k),ids=secs.flatMap(s=>SEC_ITEMS[s.key]);const m=mastered(ids),pct=Math.round(100*m/ids.length);
     const open=openToday(sb.k),left=open.filter(k=>!todayDone(k)).length;
     return el('button',{class:'subj','data-subj':sb.k,onclick:()=>{SUBJ=sb.k;home()}},el('div',{class:'ic'},sb.icon),el('div',{class:'nm'},sb.name),
@@ -1073,7 +1085,7 @@ function setMax(subj,n){n=Math.max(1,Math.min(MAX_SECS,n));S.set.max[subj]=n;
   for(const d in S.set.sched){let c=0;S.set.sched[d]=S.set.sched[d].filter(k=>!(SEC[k]&&SEC[k].subj===subj)||++c<=n)}save()}
 function parentHome(){
   const order=[1,2,3,4,5,6,0];
-  const blocks=SUBJECTS.filter(sb=>sb.ready&&sb.k!=='sc').map(sb=>{const mx=maxOpen(sb.k);
+  const blocks=SUBJECTS.filter(sb=>sb.ready&&sb.k!=='sc'&&sb.k!=='ma').map(sb=>{const mx=maxOpen(sb.k);
     const tbl=el('table',{class:'sched'},el('tr',null,el('th',null,'Section'),order.map(d=>el('th',null,DAYS[d]))),
       secsOf(sb.k).map(s=>el('tr',null,el('td',null,s.name),order.map(d=>{const on=(S.set.sched[d]||[]).includes(s.key);
         const cb=el('input',{type:'checkbox','data-d':d,'data-s':s.key,checked:on,'aria-label':`${s.name} on ${DAYS[d]}`});
@@ -1092,6 +1104,7 @@ function parentHome(){
   const reset=el('button',{class:'btn alt',onclick:function(){if(this.dataset.arm){const keep=S.set;S=freshState();S.set=keep;save();toast('Progress reset.');subjects()}else{this.dataset.arm=1;this.textContent='Tap again to erase ALL progress, EXP and the reef'}}},'Reset progress');
   mount(topbar('For parents',()=>{parentOK=false;subjects()}),el('div',{class:'wrap'},
     blocks.flat(),
+    maOn()?maParent():null,
     scOn()?sciParent():null,
     soon?el('p',{class:'muted small'},`${soon} will appear here when they are added. Suggested then: 2 English sections a day.`):null,
     el('h2',null,'Rewards'),el('div',{class:'card',id:'rewards'},
@@ -1206,6 +1219,197 @@ function sciParent(){const cur=sciTopic().k;
     el('div',{class:'grid'},SCI_META.map(T=>{const all=T.mcq.concat(T.oe);const m=all.filter(id=>S.done[id]==='c').length;
       return el('button',{class:'tile'+(T.k===cur?' fin':''),'data-topic':T.k,onclick:()=>{S.set.sciTopic=T.k;save();toast(`${T.name} is now open`);parentHome()}},
         el('div',{class:'ic'},T.k===cur?'✅':T.icon),el('div',{class:'nm'},T.name),el('div',{class:'sub'},`${T.mcq.length} MCQ · ${T.oe.length} written · ${m} right`))})))]}
+
+const MA_META=[{"k":"WN","name":"Whole Numbers","icon":"🔢","mcq":["WNACS1A1","WNACS1A4","WNACS1A12","WNAT1A1","WNAT1A11","WNHP1A1","WNHP1A4","WNHP1A14","WNMB1A1","WNMB1A2","WNMB1A16","WNNH1A1","WNNH1A2","WNNH1A16","WNNH1A18","WNNY1A14","WNNY1A15","WNRG1A1","WNRG1A2","WNRG1A11","WNRG1A12","WNRS1A1","WNRS1A2","WNRO1A1","WNRO1A2","WNRO1A14","WNRU1A1","WNRU1A2","WNSH1A1","WNSH1A2","WNSH1A3","WNTN1A1","WNTN1A8","WNTN1A15"],"sa":["WNACS1B19","WNACS1B27","WNAT1B19","WNMB1B19","WNMB1B27","WNNH1B24","WNNY1B19","WNRG1B19","WNRG1B23","WNRS1B19","WNRO1B17","WNRO1B24","WNRU1B19","WNSH1B19","WNTN1B19","WNTN1B26","WNACS2Q5","WNNH2Q3","WNRG2Q1","WNRG2Q5","WNRS2Q3","WNRS2Q5","WNRU2Q1","WNRU2Q2","WNTN2Q1","WNTN2Q4"],"wp":["WNACS2Q13","WNAT2Q12","WNAT2Q15","WNHP2Q12","WNNH2Q13","WNRO2Q12","WNRO2Q14","WNRU2Q8","WNSH2Q9","WNTN2Q10","WNTN2Q12"]},{"k":"FR","name":"Fractions","icon":"🍕","mcq":["FRACS1A3","FRACS1A5","FRACS1A11","FRACS1A14","FRACS1A16","FRAT1A3","FRAT1A4","FRAT1A6","FRAT1A10","FRAT1A13","FRAT1A16","FRHP1A2","FRHP1A11","FRHP1A18","FRMB1A3","FRMB1A4","FRMB1A5","FRMB1A13","FRMB1A17","FRNH1A3","FRNH1A4","FRNH1A6","FRNH1A15","FRNY1A11","FRNY1A12","FRNY1A18","FRRG1A3","FRRG1A17","FRRS1A3","FRRS1A4","FRRS1A12","FRRO1A8","FRRO1A12","FRRO1A15","FRRU1A3","FRRU1A4","FRRU1A13","FRSH1A4","FRSH1A5","FRSH1A6","FRSH1A11","FRSH1A16","FRTN1A2","FRTN1A17","FRTN1A18"],"sa":["FRACS1B20","FRACS1B29","FRAT1B26","FRAT1B30","FRHP1B19","FRHP1B27","FRMB1B20","FRNH1B25","FRNH1B26","FRNY1B21","FRNY1B25","FRRG1B20","FRRG1B24","FRRS1B20","FRRO1B16","FRRO1B18","FRRU1B20","FRRU1B26","FRSH1B21","FRSH1B22","FRSH1B29","FRTN1B20","FRTN1B28","FRACS2Q2","FRHP2Q4","FRMB2Q1","FRNH2Q1","FRNY2Q2","FRNY2Q3","FRRG2Q2","FRRS2Q1","FRRU2Q3","FRRU2Q4","FRSH2Q1"],"wp":["FRACS2Q14","FRAT2Q7","FRAT2Q11","FRHP2Q6","FRHP2Q11","FRMB2Q7","FRMB2Q9","FRMB2Q15","FRNH2Q10","FRNH2Q15","FRNY2Q10","FRRG2Q6","FRRG2Q14","FRRS2Q9","FRRS2Q13","FRRO2Q6","FRRO2Q17","FRRU2Q11","FRRU2Q12","FRSH2Q8","FRSH2Q13","FRTN2Q9","FRTN2Q15"]},{"k":"DE","name":"Decimals","icon":"🔟","mcq":["DEACS1A6","DEACS1A7","DEAT1A2","DEHP1A3","DEHP1A15","DEMB1A6","DEMB1A11","DENH1A5","DENH1A17","DENY1A1","DENY1A16","DENY1A17","DERG1A13","DERS1A5","DERS1A13","DERS1A16","DERO1A3","DERO1A11","DERU1A5","DERU1A14","DESH1A17","DESH1A18","DETN1A3","DETN1A13"],"sa":["DEACS1B21","DEACS1B30","DEAT1B20","DEAT1B27","DEMB1B23","DENH1B19","DENH1B20","DENY1B20","DENY1B26","DERS1B21","DERO1B21","DERU1B21","DERU1B22","DESH1B23","DETN1B21","DEAT2Q1","DEMB2Q2","DENH2Q4","DERS2Q2","DERO2Q2","DERO2Q3","DESH2Q2"],"wp":["DEACS2Q9","DEACS2Q11","DEAT2Q13","DEHP2Q9","DEHP2Q14","DEMB2Q6","DEMB2Q12","DENY2Q8","DENY2Q13","DERG2Q10","DERS2Q8","DERS2Q14","DERU2Q7","DERU2Q9","DESH2Q15","DETN2Q7"]},{"k":"PC","name":"Percentage","icon":"💯","mcq":["PCACS1A8","PCAT1A12","PCHP1A6","PCHP1A12","PCMB1A7","PCNH1A7","PCNH1A13","PCNY1A4","PCNY1A5","PCRG1A5","PCRG1A15","PCRS1A6","PCRS1A14","PCRO1A9","PCRU1A7","PCRU1A16","PCSH1A7","PCSH1A15","PCTN1A5","PCTN1A14"],"sa":["PCACS1B26","PCAT1B28","PCHP1B25","PCNH1B21","PCRG1B25","PCRG1B28","PCRS1B22","PCRS1B30","PCRO1B22","PCRU1B24","PCRU1B25","PCSH1B20","PCSH1B27","PCTN1B27","PCACS2Q3","PCAT2Q3","PCAT2Q5","PCHP2Q1","PCHP2Q3","PCHP2Q5","PCNH2Q2","PCNY2Q4","PCRG2Q4"],"wp":["PCACS2Q7","PCAT2Q8","PCHP2Q15","PCMB2Q10","PCNH2Q6","PCNH2Q11","PCNY2Q7","PCNY2Q14","PCRS2Q6","PCRO2Q15","PCRU2Q13","PCSH2Q10","PCTN2Q8"]},{"k":"RA","name":"Ratio","icon":"⚖️","mcq":["RARO1A4"],"sa":["RARO1B26"],"wp":["RARO2Q8"]},{"k":"RT","name":"Rate","icon":"🚰","mcq":["RTAT1A14","RTHP1A5","RTMB1A9","RTNY1A3","RTRG1A16","RTRS1A15","RTRU1A6","RTSH1A12","RTTN1A4"],"sa":["RTHP1B21","RTNH1B22","RTRG1B21","RTRS1B23","RTACS2Q4","RTAT2Q2","RTHP2Q2"],"wp":["RTRO2Q16","RTTN2Q11"]},{"k":"AV","name":"Average","icon":"📊","mcq":["AVRO1A10"],"sa":["AVRO2Q4"],"wp":["AVRO2Q13"]},{"k":"MT","name":"Measurement & Time","icon":"⏰","mcq":["MTACS1A2","MTACS1A17","MTAT1A5","MTHP1A7","MTNH1A14","MTNY1A2","MTRG1A4","MTRS1A7","MTRU1A15","MTTN1A12"],"sa":["MTHP1B20","MTMB1B21","MTMB1B24","MTMB1B29","MTNY1B27","MTTN1B29","MTTN2Q3"],"wp":["MTRG2Q8","MTRS2Q7","MTRO2Q9","MTSH2Q6"]},{"k":"AP","name":"Area & Perimeter","icon":"📐","mcq":["APACS1A13","APAT1A18","APMB1A12","APNH1A12","APNY1A8","APRG1A6","APRG1A18","APRS1A17","APRO1A7","APRO1A13","APRU1A17","APSH1A9","APTN1A6","APTN1A16"],"sa":["APACS1B28","APAT1B23","APHP1B22","APNH1B23","APNH1B29","APNY1B30","APRS1B24","APRO1B28","APRO1B29","APRU1B28","APACS2Q1","APNH2Q5"],"wp":["APACS2Q15","APHP2Q8","APMB2Q13","APNH2Q14","APNY2Q11","APRG2Q13","APRS2Q15","APRO2Q10","APSH2Q11","APTN2Q13"]},{"k":"VO","name":"Volume","icon":"🧊","mcq":["VOAT1A7","VOHP1A8","VOHP1A16","VONH1A8","VONY1A10","VORG1A7","VORU1A8","VORU1A18","VOSH1A10"],"sa":["VOAT1B24","VOMB1B22","VONY1B22","VORG1B26","VORS1B25","VORS1B29","VOSH1B24","VOTN1B22","VOMB2Q3","VORO2Q1"],"wp":["VOACS2Q8","VOAT2Q14","VONH2Q9","VONY2Q9","VORS2Q10","VORO2Q11","VORU2Q10","VOSH2Q14","VOTN2Q6"]},{"k":"GA","name":"Geometry & Angles","icon":"📏","mcq":["GAACS1A10","GAACS1A15","GAAT1A8","GAAT1A17","GAHP1A9","GAHP1A13","GAMB1A8","GAMB1A10","GAMB1A15","GANH1A9","GANY1A7","GANY1A9","GARG1A8","GARG1A9","GARS1A8","GARS1A9","GARO1A5","GARO1A6","GARU1A9","GARU1A10","GARU1A11","GARU1A12","GASH1A8","GASH1A13","GATN1A7","GATN1A10"],"sa":["GAACS1B25","GAAT1B25","GAHP1B23","GAHP1B28","GAMB1B25","GAMB1B30","GANH1B30","GANY1B23","GANY1B24","GARG1B29","GARS1B26","GARS1B27","GARO1B19","GARO1B20","GARO1B27","GARO1B30","GARU1B23","GARU1B29","GARU1B30","GASH1B25","GASH1B26","GASH1B30","GATN1B25","GAACS2Q6","GANY2Q5","GARO2Q5","GARU2Q5","GASH2Q3","GASH2Q4","GATN2Q2"],"wp":["GAACS2Q10","GAAT2Q6","GAAT2Q9","GAHP2Q10","GAMB2Q11","GANH2Q7","GANH2Q8","GANY2Q12","GARG2Q7","GARG2Q12","GARS2Q11","GARO2Q7","GARU2Q14","GARU2Q15","GASH2Q12","GATN2Q14"]},{"k":"PA","name":"Patterns","icon":"🔁","mcq":["PAACS1A18","PARS1A11"],"sa":["PAHP1B29","PARG1B30"],"wp":["PAHP2Q13","PAMB2Q14","PANY2Q15","PARG2Q15"]},{"k":"DA","name":"Data Analysis","icon":"📈","mcq":["DAACS1A9","DAAT1A9","DAHP1A10","DAHP1A17","DAMB1A14","DAMB1A18","DANH1A10","DANY1A6","DANY1A13","DARG1A10","DARS1A10","DASH1A14","DATN1A11"],"sa":["DAACS1B22","DAAT1B22","DAHP1B24","DAMB1B26","DANY1B28","DARG1B22","DARS1B28","DARO1B23","DASH1B28","DATN1B24","DATN1B30","DAAT2Q4","DAMB2Q5","DANY2Q1","DASH2Q5","DATN2Q5"],"wp":["DAACS2Q12","DAAT2Q10","DAHP2Q7","DAMB2Q8","DANH2Q12","DARG2Q9","DARG2Q11","DARS2Q12","DASH2Q7"]},{"k":"SN","name":"Solids, Nets & Views","icon":"🎲","mcq":["SNAT1A15","SNNH1A11","SNRG1A14","SNRS1A18","SNTN1A9"],"sa":["SNAT1B21","SNHP1B30","SNMB1B28","SNRG2Q3","SNRS2Q4"],"wp":["SNRU2Q6"]}];
+/* ---- maths answer checking: numbers are compared by value (½ = 0.5, 92 100 = 92100), units can be left out ---- */
+const MA_UNITS=new Set('cm m km mm kg g ml l min mins minute minutes h hr hrs hour hours s sec secs second seconds deg cm2 m2 cm3 m3 mm2 unit units year years yr yrs per $ cents cent sq kmh km/h m/s cm/s litre litres liter liters ℓ'.split(' '));
+const MA_STOP=new Set(['and','the','cities','city','line','lines','angle','angles','or','is','are','day','days','it']);
+function maClean(s){return ' '+String(s||'').toLowerCase().replace(/\((school'?s answer key|accept[^)]*)\)/g,' ').replace(/[−–—]/g,'-').replace(/×/g,'x').replace(/mℓ/g,'ml').replace(/ℓ/g,'l')
+  .replace(/°\s*c\b/g,' deg ').replace(/°/g,' deg ').replace(/\b(mm|cm|km|m)\s*(\^\s*[23]|[²³])/g,' $1 ').replace(/[²³]/g,' ').replace(/∠/g,' ').replace(/\[([^\]]*)\]/g,' $1 ').replace(/\ba\.m\.?/g,' am ').replace(/\bp\.m\.?/g,' pm ').replace(/(\d)\s*:\s*(\d)/g,'$1.$2')
+  .replace(/(\d),(\d{3})(?!\d)/g,'$1$2').replace(/\s+/g,' ')+' '}
+function maNums(s){const out=[];s=s.replace(/(^|[^\d.])(\d{1,3}(?: \d{3})+)(?![\d\/])/g,(m,a,b)=>a+b.replace(/ /g,'')); // 92 100 -> 92100
+  const re=/(-?\d+) (\d+)\/(\d+)|(-?\d+)\/(\d+)|(-?\d*\.?\d+)/g;let m;let rest=s;
+  while((m=re.exec(s))){if(m[1]!=null)out.push(+m[1]+ +m[2]/+m[3]);else if(m[4]!=null)out.push(+m[4]/+m[5]);else out.push(+m[6])}
+  return {n:out,rest:s.replace(re,' ')}}
+function maWords(rest){return rest.replace(/[^a-z\s;,]/g,' ').split(/[\s;,]+/).filter(w=>w&&!MA_UNITS.has(w)&&!MA_STOP.has(w))}
+function maItems(s){return s.split(/[;,]| then /).map(x=>maWords(x).join(' ')).filter(Boolean)}
+function maCheck(key,inp){const K=maClean(key),U=maClean(inp);if(!U.trim())return false;
+  const kn=maNums(K),un=maNums(U);
+  if(kn.n.length){if(kn.n.length!==un.n.length)return false;
+    if(!kn.n.every((v,i)=>Math.abs(v-un.n[i])<=1e-6*Math.max(1,Math.abs(v))))return false;
+    const kw=maWords(kn.rest),uw=new Set(maWords(un.rest));return kw.every(w=>uw.has(w))}
+  if(/[;,]/.test(key)&&!/\band\b/.test(K)){const a=maItems(K),b=maItems(U);return a.length===b.length&&a.every((x,i)=>x===b[i])}
+  const kw=new Set(maWords(K)),uw=new Set(maWords(U));if(!kw.size)return K.replace(/\s/g,'')===U.replace(/\s/g,'');
+  return kw.size===uw.size&&[...kw].every(w=>uw.has(w))}
+/* ---------------- Maths ----------------
+   One topic at a time, Monday to Friday, 10 questions a day (about 4 MCQ, 4 short answer, 2 word problems).
+   MCQ = 1 EXP, short answer = 2 EXP, word problem = 5 EXP (shared out over its parts).
+   When one kind of question in the topic has all been asked, only 1 of that kind comes each day (one to revise)
+   and the other 9 come from the other kinds. If 4 or fewer new questions would be left after a day, they are
+   added to that day, so no day is opened for just one or two questions. The next topic opens when a topic is done.
+   Each topic has an optional lesson. When a topic has been attempted, a printable list of its weaker questions
+   (with the child's answers and the worked solutions) can be downloaded. Questions live in maths.js. */
+const MA_PTS={mcq:1,sa:2,wp:5}, MA_DAY=10, MA_EXTRA=4, MA_CAP=80, MA_BASE={mcq:4,sa:4,wp:2};
+const MA_KIND={mcq:'MCQ',sa:'Short answer',wp:'Word problem'};
+function maS(){if(!S.ma)S.ma={ti:0,asked:{},fin:[],ans:{},set:null};const m=S.ma;m.asked=m.asked||{};m.fin=m.fin||[];m.ans=m.ans||{};return m}
+const maTopic=()=>MA_META[Math.min(maS().ti,MA_META.length-1)];
+const maOn=()=>SUBJECTS.some(sb=>sb.k==='ma'&&sb.ready);
+let MA_LOADING=null;
+function loadMa(){if(window.MATHS)return Promise.resolve(window.MATHS);
+  if(!MA_LOADING)MA_LOADING=new Promise((ok,no)=>{const s=document.createElement('script');s.src='maths.js';s.onload=()=>window.MATHS?ok(window.MATHS):no();s.onerror=()=>{MA_LOADING=null;no()};document.head.append(s)});
+  return MA_LOADING}
+const maQ=id=>window.MATHS.qs[id];
+const maLeft=T=>({mcq:T.mcq.filter(id=>!maS().asked[id]),sa:T.sa.filter(id=>!maS().asked[id]),wp:T.wp.filter(id=>!maS().asked[id])});
+
+/* the next set of questions for the open topic */
+function maBuild(){const m=maS(),T=maTopic(),L=maLeft(T);const N=L.mcq.length+L.sa.length+L.wp.length;
+  let ids=[],last=false;
+  const K=['mcq','sa','wp'];const out=K.filter(k=>!L[k].length&&T[k].length);
+  // a kind that has all been asked gives 1 question a day to revise (one that was wrong if there is one)
+  const review={};out.forEach(k=>{const pool=T[k].filter(id=>S.done[id]!=='c');const p=pool.length?pool:T[k];review[k]=p[Math.floor(Math.random()*p.length)]});
+  if(N<=MA_DAY+MA_EXTRA){K.forEach(k=>{if(review[k])ids.push(review[k]);ids.push(...L[k])});last=true}
+  else{
+    const avail=K.filter(k=>L[k].length);let need=MA_DAY-out.length;const q={};const B=avail.reduce((s,k)=>s+MA_BASE[k],0);
+    avail.forEach(k=>q[k]=Math.min(L[k].length,Math.floor(MA_BASE[k]*need/B)));
+    let short=need-avail.reduce((s,k)=>s+q[k],0);
+    while(short>0){const k=avail.filter(k=>q[k]<L[k].length).sort((a,b)=>(q[a]/MA_BASE[a])-(q[b]/MA_BASE[b]))[0];if(!k)break;q[k]++;short--}
+    K.forEach(k=>{if(review[k])ids.push(review[k]);if(q[k])ids.push(...L[k].slice(0,q[k]))});
+    const left=N-avail.reduce((s,k)=>s+q[k],0);
+    if(left<=MA_EXTRA){ids=[];K.forEach(k=>{if(review[k])ids.push(review[k]);ids.push(...L[k])});last=true}}
+  ids.forEach(id=>m.asked[id]=1);
+  m.set={t:T.k,ids,r:{},from:todayKey(),fin:null,last};save();return m.set}
+const isWeekendToday=()=>isWeekend(new Date());
+// the set to show today: an unfinished set carries on; a new set opens on a weekday once the last one is finished
+function maToday(){const m=maS();const s=m.set;
+  if(s&&!s.fin)return s;
+  if(s&&s.fin===todayKey())return s;
+  if(isWeekendToday())return null;
+  return maBuild()}
+const maDoneToday=()=>{const s=maS().set;return !!(s&&s.fin===todayKey())};
+function maGrant(n){const D=day();D.pts=D.pts||0;D.mp=D.mp||0;const g=Math.max(0,Math.min(n,dayCap()-D.pts,MA_CAP-D.mp));if(g>0){D.pts+=g;D.mp+=g;S.earned+=g}return g}
+
+/* maths text: [3/4] and [2 1/4] become stacked fractions, cm^2 gets a small 2 */
+function mFmt(s){return esc(String(s||'')).replace(/\[(\d+) (\d+)\/(\d+)\]/g,'$1<span class="fr"><i>$2</i><i>$3</i></span>').replace(/\[([^\[\]\/]+)\/([^\[\]]+)\]/g,'<span class="fr"><i>$1</i><i>$2</i></span>')
+  .replace(/\^(\d)/g,'<sup>$1</sup>').replace(/\n/g,'<br>')}
+function maBlock(b){if(!b)return null;const [k,v]=b;
+  if(k==='p')return el('p',{html:mFmt(v)});
+  if(k==='img'){const src=window.MATHS.img[v];return src?el('img',{src,class:'sciimg',alt:'diagram'}):null}
+  if(k==='svg'||k==='tbl')return el('div',{class:'mfig',html:v});return null}
+const maBlocks=bs=>el('div',{class:'stem'},(bs||[]).map(maBlock));
+function maSol(q){return el('div',{class:'model msol'},el('b',null,'Worked solution'),el('ol',null,String(q.sol||'').split('\n').filter(Boolean).map(l=>el('li',{html:mFmt(l)}))),(q.sf||[]).map(maBlock))}
+const maRight=q=>q.k==='mcq'?`(${q.ans}) ${q.opts[q.ans-1]}`:q.parts.filter(p=>!p.draw).map(p=>(p.l?`(${p.l}) `:'')+p.a).join('   ');
+
+function maHome(){sess=null;SUBJ='ma';
+  mount(topbar('🔢 Maths',subjects,true),el('div',{class:'wrap'},el('div',{class:'card center',id:'maLoad'},'Loading the maths questions…')));
+  loadMa().then(()=>maScreen()).catch(()=>{const c=document.getElementById('maLoad');if(c)c.textContent='Could not load the maths questions. Ask a parent to check that maths.js is uploaded next to index.html, then try again.'})}
+function maScreen(){settleStreak();noteToday();const m=maS(),s=maToday();const T=s?MA_META.find(t=>t.k===s.t):maTopic();
+  const L=maLeft(T),left=L.mcq.length+L.sa.length+L.wp.length;
+  const top=el('div',{class:'hello'},el('div',null,el('h2',{style:'margin:0'},`${T.icon} ${T.name}`),
+    el('span',{class:'muted'},s&&s.last?'Last set for this topic':`${left} new question${left===1?'':'s'} left in this topic after today`)));
+  const learn=el('button',{class:'btn alt',id:'maLearn',onclick:()=>maLesson(T.k)},'📖 Learn this topic first (optional)');
+  let body;
+  if(!s)body=el('div',{class:'card'},'🌴 Weekend rest day. No maths today! You can still read the lesson.');
+  else{const n=s.ids.filter(id=>id in s.r).length;
+    const tiles=s.ids.map((id,i)=>{const q=maQ(id),r=s.r[id];
+      return el('button',{class:'tile'+(r?' fin':''),'data-q':id,onclick:()=>maAsk(i)},el('div',{class:'ic'},r?(r.ok?'✅':(r.pts>0?'🟡':'❌')):({mcq:'🔘',sa:'✏️',wp:'🧩'})[q.k]),
+        el('div',{class:'nm'},`Q${i+1} · ${MA_KIND[q.k]}`),el('div',{class:'sub today'},r?`+${r.pts} EXP`:`${MA_PTS[q.k]} EXP`))});
+    body=el('div',null,el('div',{class:'grid'},tiles),
+      n<s.ids.length?el('div',{class:'row',style:'margin-top:14px'},el('button',{class:'btn sun',id:'maGo',onclick:()=>maAsk(s.ids.findIndex(id=>!(id in s.r)))},n?'Continue':'Start')):
+        el('div',{class:'card',style:'margin-top:14px'},s.last?'🎉 You finished this topic! Download your weaker questions below to practise them.':'🌟 All done for today! Tap a question to look at it again.'))}
+  const done=MA_META.filter(t=>m.fin.includes(t.k)||t.k===T.k);
+  mount(topbar('🔢 Maths',subjects,true),el('div',{class:'wrap'},top,
+    el('p',{class:'muted small'},`MCQ ${MA_PTS.mcq} EXP · short answer ${MA_PTS.sa} EXP · word problem ${MA_PTS.wp} EXP. Weekdays only.`),
+    el('div',{class:'row',style:'margin-bottom:12px'},learn),body,
+    el('h3',{style:'margin-top:22px'},'📄 Weaker questions to practise'),
+    el('div',{class:'row'},done.map(t=>el('button',{class:'btn alt','data-weak':t.k,onclick:()=>maWeak(t.k,maScreen)},`${t.icon} ${t.name}`))),
+    el('div',{class:'foot'},el('button',{id:'parentBtn',onclick:parentGate},'For parents'))))}
+
+function maAsk(i){const s=maToday()||maS().set;const id=s.ids[i];if(!id)return maScreen();const q=maQ(id),r=s.r[id];
+  const next=el('button',{class:'btn',id:'maNext',style:r?'':'display:none',onclick:()=>{const j=s.ids.findIndex(x=>!(x in s.r));j<0?maScreen():maAsk(j)}},s.ids.every(x=>x in s.r)?'See today\'s results':'Next question ›');
+  const head=[topbar(`🔢 Q${i+1} of ${s.ids.length} · ${MA_KIND[q.k]}`,maScreen),el('div',{class:'prog'},s.ids.map((x,j)=>el('i',{class:(x in s.r?(s.r[x].ok?'ok':'on'):'')+(j===i?' on':'')})))];
+  const out=el('div',{id:'maFb'});
+  if(q.k==='mcq'){
+    const fb=el('div',{class:'fb'});const btns=q.opts.map((t,j)=>el('button',{class:'opt','data-o':j+1,onclick:()=>pick(j+1)},el('span',{class:'ol'},String(j+1)),el('span',{html:mFmt(t)})));
+    function show(ch){btns.forEach(b=>{const n=+b.dataset.o;b.disabled=true;if(n===q.ans)b.classList.add(n===ch?'right':'reveal');else if(n===ch)b.classList.add('wrong')});
+      fb.className='fb '+(ch===q.ans?'good':'bad');fb.textContent=ch===q.ans?'✅ Correct!':`❌ Not quite. The answer is (${q.ans}).`;out.innerHTML='';out.append(maSol(q));next.style.display=''}
+    function pick(ch){if(id in s.r)return;const ok=ch===q.ans;const g=ok?maGrant(MA_PTS.mcq):0;s.r[id]={a:ch,ok,pts:g};maRecord(id,ok,ch);save();updExp();if(g)toast(`+${g} EXP`);show(ch);maFinish()}
+    mount(...head,el('div',{class:'wrap'},el('div',{class:'card q'},maBlocks(q.b),el('div',{class:'opts'},btns),fb),out,el('div',{class:'row'},next)));
+    if(r)show(r.a);return}
+  const boxes=q.parts.map((p,j)=>p.draw?null:el('input',{id:'ma'+j,class:'tin mans',autocomplete:'off',autocapitalize:'off',spellcheck:'false',placeholder:'Your answer',onkeydown:e=>{if(e.key==='Enter')check()}}));
+  const submit=el('button',{class:'btn submit',id:'maSubmit',onclick:check},'Check my answer');
+  function report(ans,hits){out.innerHTML='';
+    q.parts.forEach((p,j)=>{if(p.draw)return;const b=boxes[j];b.value=ans[j]||'';b.disabled=true;b.classList.add(hits[j]?'ok':'no');
+      b.after(el('div',{class:'fb '+(hits[j]?'good':'bad'),'data-part':j},hits[j]?'✅ Correct':el('span',{html:'❌ Answer: '+mFmt(p.a)})))});
+    out.append(maSol(q));next.style.display=''}
+  function check(){if(id in s.r)return;const ans=q.parts.map((p,j)=>p.draw?'':boxes[j].value.trim());
+    if(q.parts.some((p,j)=>!p.draw&&!ans[j])){toast('Answer every part first.');return}
+    const hits=q.parts.map((p,j)=>p.draw?false:maCheck(p.a,ans[j]));const tot=q.parts.reduce((t,p)=>t+(p.draw?0:p.m),0)||1;
+    const got=q.parts.reduce((t,p,j)=>t+(hits[j]?p.m:0),0);const ok=got>=tot;const pts=Math.round(MA_PTS[q.k]*got/tot);
+    const g=maGrant(pts);s.r[id]={a:ans,ok,pts:g,h:hits};maRecord(id,ok,ans);save();updExp();submit.remove();report(ans,hits);toast(ok?`✅ +${g} EXP`:(g?`+${g} EXP`:'Look at the worked solution'));maFinish()}
+  mount(...head,el('div',{class:'wrap'},el('div',{class:'card q'},maBlocks(q.b),
+    q.parts.map((p,j)=>el('div',{class:'spart'},p.q||p.l?el('p',{class:'stem',html:(p.l?`<b>(${p.l})</b> `:'')+mFmt(p.q)}):null,(p.f||[]).map(maBlock),
+      p.draw?el('p',{class:'muted small'},'This part asks for a drawing. Draw it on paper, then compare with the worked solution.'):el('div',{class:'row'},boxes[j]))),
+    el('p',{class:'muted small'},'Fractions: type 3/4 or 2 1/4. Units ($, cm, kg…) are optional.'),submit),out,el('div',{class:'row'},next)));
+  if(r)report(r.a,r.h||[])}
+function maRecord(id,ok,a){const m=maS();m.ans[id]={a,ok};if(ok)S.done[id]=S.done[id]==='w'?'c':'c';else S.done[id]='w'}
+function maFinish(){const m=maS(),s=m.set;if(!s||s.fin||!s.ids.every(id=>id in s.r))return;s.fin=todayKey();
+  if(s.last){if(!m.fin.includes(s.t))m.fin.push(s.t);
+    let ti=MA_META.findIndex(t=>t.k===s.t)+1;if(ti>=MA_META.length){ti=0;m.asked={}} // all topics done: start again from the first
+    m.ti=ti;setTimeout(()=>toast(`🎉 ${MA_META.find(t=>t.k===s.t).name} finished! Next: ${MA_META[ti].name}`),900)}
+  else setTimeout(()=>toast('🌟 All 10 maths questions done today!'),900);
+  save();noteToday()}
+
+/* lesson: key ideas, worked examples shown one step at a time, then one to try */
+function maLesson(k){const T=MA_META.find(t=>t.k===k);
+  loadMa().then(()=>{const L=window.MATHS.lessons[k];
+    const ex=L.ex.map((e,j)=>{const ol=el('ol',{class:'steps'});let n=0;const ans=el('div',{class:'fb good',style:'display:none'},el('span',{html:'Answer: '+mFmt(e.a)}));
+      const btn=el('button',{class:'btn alt',onclick:()=>{if(n<e.steps.length){ol.append(el('li',{html:mFmt(e.steps[n])}));n++}if(n>=e.steps.length){btn.remove();ans.style.display=''}else btn.textContent=`Next step › (${n}/${e.steps.length})`}},'Show step 1 ›');
+      return el('div',{class:'card lex'},el('b',null,`Example ${j+1}`),el('p',{html:mFmt(e.q)}),ol,ans,el('div',{class:'row'},btn))});
+    const tin=el('input',{class:'tin mans',id:'tryIn',placeholder:'Your answer',autocomplete:'off'});const tfb=el('div');
+    const tryCheck=()=>{if(!tin.value.trim())return;const ok=maCheck(L.try.a,tin.value);tfb.innerHTML='';
+      tfb.append(el('div',{class:'fb '+(ok?'good':'bad')},ok?'✅ Well done!':el('span',{html:'Not quite. Answer: '+mFmt(L.try.a)})),el('ol',{class:'steps'},L.try.steps.map(t=>el('li',{html:mFmt(t)}))))};
+    const tryC=el('div',{class:'card lex'},el('b',null,'✏️ Your turn'),el('p',{html:mFmt(L.try.q)}),el('div',{class:'row'},tin,el('button',{class:'btn',id:'tryBtn',onclick:tryCheck},'Check')),tfb);
+    mount(topbar(`📖 ${T.name}`,maScreen),el('div',{class:'wrap'},el('div',{class:'card'},el('p',{style:'margin-top:0;font-size:19px'},el('b',null,L.intro)),
+      el('h3',null,'Key ideas'),el('ul',{class:'tips'},L.points.map(p=>el('li',{html:mFmt(p)})))),ex,tryC,
+      el('div',{class:'row'},el('button',{class:'btn sun',onclick:maScreen},'I\'m ready for the questions ›'))))})}
+
+/* weaker questions of a topic: every question tried and not fully right, with the child's answer and the solution */
+function maWeakItems(k){const T=MA_META.find(t=>t.k===k);const m=maS();
+  return [...T.mcq,...T.sa,...T.wp].filter(id=>m.ans[id]&&!m.ans[id].ok)}
+function maWeakHtml(k){const T=MA_META.find(t=>t.k===k);const ids=maWeakItems(k);const m=maS();
+  const bl=b=>{const [t,v]=b;return t==='p'?`<p>${mFmt(v)}</p>`:t==='img'?`<img src="${window.MATHS.img[v]}">`:`<div class="fig">${v}</div>`};
+  const items=ids.map((id,n)=>{const q=maQ(id),a=m.ans[id].a;
+    const yours=q.k==='mcq'?`(${a}) ${mFmt(q.opts[a-1])}`:q.parts.map((p,j)=>p.draw?'':`${p.l?`(${p.l}) `:''}${esc(a[j]||'—')}`).filter(Boolean).join('&nbsp;&nbsp; ');
+    return `<section><h3>${n+1}. ${MA_KIND[q.k]} <small>${esc(q.src)}</small></h3>${q.b.map(bl).join('')}
+      ${q.k==='mcq'?`<ol class="opts">${q.opts.map(o=>`<li>${mFmt(o)}</li>`).join('')}</ol>`:q.parts.map(p=>p.q?`<p><b>${p.l?`(${p.l})`:''}</b> ${mFmt(p.q)}</p>${(p.f||[]).map(bl).join('')}`:'').join('')}
+      <p class="you">Your answer: ${yours}</p><p class="ans">Correct answer: ${q.k==='mcq'?`(${q.ans}) ${mFmt(q.opts[q.ans-1])}`:q.parts.map(p=>`${p.l?`(${p.l}) `:''}${mFmt(p.a)}`).join('&nbsp;&nbsp; ')}</p>
+      <div class="sol"><b>Worked solution</b><ol>${String(q.sol||'').split('\n').filter(Boolean).map(l=>`<li>${mFmt(l)}</li>`).join('')}</ol>${(q.sf||[]).map(bl).join('')}</div></section>`}).join('');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weaker questions - ${esc(T.name)}</title><style>
+body{font-family:Nunito,Arial,sans-serif;max-width:820px;margin:20px auto;padding:0 16px;color:#16324a;font-size:17px;line-height:1.45}
+h1{font-size:26px;margin-bottom:4px}section{border-top:2px solid #d8e6ee;padding:12px 0 18px;page-break-inside:avoid}h3{margin:6px 0}h3 small{color:#7790a3;font-weight:400;font-size:13px}
+img{display:block;max-width:100%;margin:8px auto}.fig svg{display:block;max-width:100%;margin:8px auto}table{border-collapse:collapse;margin:8px auto}td,th{border:1px solid #888;padding:4px 10px;text-align:center}th{background:#e7eef7}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.85em;margin:0 2px}.fr i{font-style:normal;line-height:1.05}.fr i:first-child{border-bottom:1.5px solid currentColor}
+.you{color:#c0392b;font-weight:700}.ans{color:#1e8449;font-weight:700}.sol{background:#fff6dc;border-radius:10px;padding:8px 14px}.opts{columns:2}</style></head><body>
+<h1>Weaker questions: ${esc(T.name)}</h1><p>${ids.length?`${ids.length} question${ids.length>1?'s':''} to practise again. Cover the answers and try them first!`:'No weaker questions. Everything was right!'}</p>${items}</body></html>`}
+function maWeak(k,back){loadMa().then(()=>{const T=MA_META.find(t=>t.k===k);const n=maWeakItems(k).length;const h=maWeakHtml(k);
+  const name=`Weaker questions - ${T.name.replace(/[^A-Za-z0-9 ]/g,'')}.html`;
+  const frame=el('iframe',{class:'weakview',id:'weakFrame',title:'Weaker questions'});
+  mount(topbar(`📄 ${T.name}: weaker questions`,back||maScreen),el('div',{class:'wrap'},
+    el('div',{class:'row',style:'margin-bottom:12px'},
+      el('button',{class:'btn sun',id:'weakDl',onclick:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h],{type:'text/html'}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}},'⬇️ Download'),
+      el('button',{class:'btn alt',id:'weakPrint',onclick:()=>{try{frame.contentWindow.focus();frame.contentWindow.print()}catch(e){toast('Use Download, then print the file.')}}},'🖨️ Print / save as PDF'),
+      el('span',{class:'muted'},`${n} question${n===1?'':'s'} to practise`)),frame));
+  frame.srcdoc=h})}
+
+/* parents */
+function maParent(){const m=maS(),cur=maTopic().k;
+  return [el('h2',null,'🔢 Maths: topic'),el('div',{class:'card',id:'maTopics'},
+    el('p',{class:'muted small',style:'margin-top:0'},`One topic at a time, Monday to Friday, ${MA_DAY} questions a day. The next topic opens by itself when a topic is finished. Tap a topic to switch to it (questions already asked stay asked). 📄 opens the weaker questions of a topic.`),
+    el('div',{class:'grid'},MA_META.map((T,i)=>{const all=[...T.mcq,...T.sa,...T.wp];const asked=all.filter(id=>m.asked[id]).length;
+      return el('div',{class:'tile'+(T.k===cur?' fin':''),'data-matopic':T.k},el('div',{class:'ic'},T.k===cur?'✅':T.icon),el('div',{class:'nm'},T.name),
+        el('div',{class:'sub'},`${asked}/${all.length} asked${m.fin.includes(T.k)?' · finished':''}`),
+        el('div',{class:'row',style:'margin-top:6px'},T.k===cur?null:el('button',{class:'btn alt small','data-open':T.k,onclick:()=>{if(m.set&&!m.set.fin){for(const id of m.set.ids)if(!(id in m.set.r))delete m.asked[id];m.set=null}m.ti=i;save();toast(`${T.name} is now open`);parentHome()}},'Open'),
+          el('button',{class:'btn alt small','data-weakp':T.k,onclick:()=>maWeak(T.k,parentHome)},'📄')))})))]}
 
 /* ---------------- My Reef (isometric 3D underwater city builder, animated) ---------------- */
 const COLS=14,ROWS=10,TW=64,TH=32;
@@ -1636,7 +1840,7 @@ function buySwim(b){const pr=bprice(b);
   toast(`${b.k==='fish'?'A fish school':'A '+b.n.toLowerCase()} joined your reef!`);city()}
 function sandbox(){SANDBOX={lv:LV.length-1,it:[]};CM={mode:null,k:null,cat:'Basics',pv:null,rot:0};city()}
 
-window.P2={get sess(){return sess},sandbox,recap,ISO,day,dayPts,dayCap,maxOpen,setMax,IDIOMS,WS_THEMES,ITEMS,SEC_ITEMS,ENTRIES,TYPE_ORDER,markWord,markSyn,textAlts,synAlts,gcParse,get S(){return S},set S(v){S=v},resolveItem,home,subjects,city,goReef,mistakes,openSection,parentHome,today,canPlace,occGrid,BLD,BK,isLand,isCoast,Cloud,boot,qd,streak,settleStreak,noteToday,arcWin,ARC_PTS,todayDone,openToday,todayKey,get SUBJ(){return SUBJ},sciHome,sciScreen,sciAsk,sciToday,sciMark,sciNorm,sciTopic,sciDone,loadSci,SCI_META};
+window.P2={get sess(){return sess},sandbox,recap,ISO,day,dayPts,dayCap,maxOpen,setMax,IDIOMS,WS_THEMES,ITEMS,SEC_ITEMS,ENTRIES,TYPE_ORDER,markWord,markSyn,textAlts,synAlts,gcParse,get S(){return S},set S(v){S=v},resolveItem,home,subjects,city,goReef,mistakes,openSection,parentHome,today,canPlace,occGrid,BLD,BK,isLand,isCoast,Cloud,boot,qd,streak,settleStreak,noteToday,arcWin,ARC_PTS,todayDone,openToday,todayKey,get SUBJ(){return SUBJ},sciHome,sciScreen,sciAsk,sciToday,sciMark,sciNorm,sciTopic,sciDone,loadSci,SCI_META,maHome,maScreen,maAsk,maToday,maBuild,maS,maTopic,maCheck,maWeak,maWeakHtml,maLesson,loadMa,MA_META,maDoneToday,isWeekend,maxOpen};
 boot();
 </script>
 </body>
